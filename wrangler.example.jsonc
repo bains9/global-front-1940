@@ -1,0 +1,29 @@
+{
+  // Copy this file to wrangler.jsonc, which git leaves alone, and put your own settings there.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "global-front-1940",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  // To put the game at an address of your own: "routes": [{ "pattern": "front.example.com", "custom_domain": true }],
+  "workers_dev": true,
+  // Without this the local server takes itself for the address above.
+  "dev": { "host": "localhost" },
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    // "/" and "/g/*" are the pages: the worker moves a visitor who comes without https.
+    "run_worker_first": ["/api/*", "/", "/g/*"],
+    "not_found_handling": "single-page-application"
+  },
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "GameRoom" }, { "name": "ACCOUNTS", "class_name": "Account" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["GameRoom"] }, { "tag": "v2", "new_sqlite_classes": ["Account"] }],
+  // GOOGLE_CLIENT_ID: the ID of "Sign in with Google", from the Google Cloud console. While it is empty anybody can play and nobody is asked to sign in.
+  // MAIL_FROM: the sender of the "it's your turn" emails, and SITE: where their links go. While they are empty none are sent. They need signing in too.
+  "vars": { "GOOGLE_CLIENT_ID": "", "MAIL_FROM": "", "SITE": "" },
+  // The emails go through Cloudflare's Email Sending: "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["turns@front.example.com"] }],
+  "ratelimits": [{ "name": "NEW_GAMES", "namespace_id": "194001", "simple": { "limit": 20, "period": 60 } }],
+  "version_metadata": { "binding": "VERSION" },
+  "observability": { "enabled": true }
+}

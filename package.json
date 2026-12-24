@@ -1,0 +1,28 @@
+{
+  "name": "global-front-1940",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "map": "node tools/build-map.mjs",
+    "preview": "node tools/preview.mjs",
+    "relief": "python -I tools/build-relief.py art-src/relief/SR_50M.tif",
+    "board": "node tools/render-board.mjs",
+    "pieces": "python tools/cut-pieces.py",
+    "test": "node --test test/*.test.mjs",
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
+    "d3-delaunay": "^6.0.6",
+    "polygon-clipping": "^0.15.7",
+    "polylabel": "^2.1.0",
+    "topojson-client": "^3.1.0",
+    "world-atlas": "^2.0.2",
+    "wrangler": "^4.176.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true,
+    "workerd@1.20261217.1": true
+  }
+}

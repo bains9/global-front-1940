@@ -1,0 +1,18 @@
+node_modules/
+
+# Saved games of the local server, and what wrangler builds.
+.wrangler/
+.dev.vars*
+
+# One's own address and sign-in settings: start from wrangler.example.jsonc.
+wrangler.jsonc
+
+# Working notes stay with the author. Only the README's pictures are shared.
+/PRODUCT.md
+/DESIGN.md
+/docs/*
+!/docs/images/
+
+# Pictures the tools make to look at, and the relief they start from (58 MB, from naturalearthdata.com).
+tools/out/
+art-src/relief/

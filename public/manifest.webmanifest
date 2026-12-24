@@ -1,0 +1,17 @@
+{
+  "id": "/",
+  "name": "Global Front 1940",
+  "short_name": "Global Front",
+  "description": "An online WWII grand-strategy board game for nine players.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111518",
+  "theme_color": "#111518",
+  "icons": [
+    { "src": "/art/favicon.svg", "sizes": "any", "type": "image/svg+xml" },
+    { "src": "/art/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/art/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/art/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
