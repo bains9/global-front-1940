@@ -21,7 +21,18 @@ export async function loadPieces() {
 
 export const hasPiece = (type) => !!atlas && meta.order.includes(type);
 
-/** A data URL of `type` in `owner`'s colour, or null before the atlas loads. */
+/** The picture on `canvas` under a short address of its own. As a data: URL every piece on the map carried the
+ *  whole picture as text in its `href`, 46,000 characters each and some 600 of them zoomed in on Europe. An ad
+ *  blocker tests every `href` on a page against its list each time the page is restyled, so in a browser that
+ *  runs one every box, drag and redraw cost a quarter second (2026-12-28: 187 ms for 500 such pictures, 2 ms
+ *  with short addresses). One address is made for each piece and colour and kept as long as the page is open. */
+function address(canvas) {
+  const data = canvas.toDataURL('image/png');
+  const bytes = Uint8Array.from(atob(data.slice(data.indexOf(',') + 1)), (c) => c.charCodeAt(0));
+  return URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
+}
+
+/** A short address of `type` in `owner`'s colour, or null before the atlas loads. */
 export function pieceURL(type, owner) {
   if (!hasPiece(type)) return null;
   const color = POWERS[owner]?.color ?? NEUTRAL;
@@ -54,7 +65,7 @@ export function pieceURL(type, owner) {
   ring(silhouette(HAIRLINE), RIM * 0.95);
   ring(silhouette(RIM_COLOR), RIM * 0.6);
   o.drawImage(tint, 0, 0);
-  url = out.toDataURL('image/png');
+  url = address(out);
   cache.set(key, url);
   return url;
 }
