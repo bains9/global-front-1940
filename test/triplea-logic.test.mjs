@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1460,5 +1460,16 @@ test('a loss that was not there a moment ago is said aloud once; planes still to
   assert.deepEqual(freshRisks(before, land), []);
   const deck = standingRisks({ kind: 'place', seat: 'Germans' }, { cannotLand: ['110 Sea Zone'] }, riskBoard, riskWords);
   assert.deepEqual(freshRisks(land, deck), ['2 Fighters in 110 Sea Zone are waiting for a carrier. Lost unless you place a new carrier there.']);
+});
+
+// ---- the banner for a lost connection (the original's "Connection lost. Reconnecting…", js/main.js)
+test('a lost connection is said in a banner over the map, whatever the panel shows', () => {
+  const fine = { lineDown: false, lookFailing: false, gaveUp: false, gone: false };
+  assert.equal(connectionWords(fine), null);
+  assert.equal(connectionWords({ ...fine, lineDown: true }), 'Connection lost. Reconnecting…');
+  assert.equal(connectionWords({ ...fine, lookFailing: true }), 'Connection lost. Reconnecting…');
+  assert.equal(connectionWords({ ...fine, lineDown: true, lookFailing: true, gaveUp: true }), 'Connection lost. Reconnecting…', 'the line to the room is opened again for as long as it takes, whatever the looks have given up on');
+  assert.equal(connectionWords({ ...fine, lookFailing: true, gaveUp: true }), 'The game cannot be reached. Press Try again in a moment.', 'with no line trying, looks are not tried by themselves for ever');
+  assert.equal(connectionWords({ ...fine, lineDown: true, gone: true }), null, 'a game that was deleted is not a lost connection');
 });
 

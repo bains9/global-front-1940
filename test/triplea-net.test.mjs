@@ -94,6 +94,24 @@ test('the page\'s line to its room says hello, and every word of the room\'s is 
   line.close();
 });
 
+test('the line says once when the site has moved to a newer version than this page was opened on', () => {
+  const s = sockets(), status = [];
+  const line = open(s, { onStatus: (x) => status.push(x) });
+  s.made[0].open();
+  s.made[0].get({ t: 'state', v: 'aaa', room: {}, rid: null });
+  s.made[0].get({ t: 'state', v: 'aaa', room: {}, rid: null });
+  s.made[0].get({ t: 'state', room: {}, rid: null }); // a room that tells no version says nothing about it
+  assert.deepEqual(status, ['open'], 'the same version, or none, is no news');
+  // a new version goes up: the room starts again, the line is dropped and opened again, and the room's word has the new one
+  s.made[0].drop();
+  s.timers.at(-1).fn();
+  s.made[1].open();
+  s.made[1].get({ t: 'state', v: 'bbb', room: {}, rid: null });
+  s.made[1].get({ t: 'state', v: 'ccc', room: {}, rid: null });
+  assert.deepEqual(status, ['open', 'offline', 'open', 'outdated'], 'said once, however many versions later');
+  line.close();
+});
+
 test('something said to the room is answered: done, or refused in the room\'s words', async () => {
   const s = sockets(), line = open(s);
   s.made[0].open();

@@ -74,6 +74,7 @@ export function netFor(loc, { fetcher = (...a) => fetch(...a), token = () => nul
 export function roomSocket({ game, token, name, onPoke = () => {}, onStatus = () => {}, loc = location, Socket = WebSocket, later = setTimeout }) {
   const waiting = new Map(); // rid → { resolve, reject }
   let ws = null, rid = 0, tries = 0, closed = false, pinged = 0, heard = 0;
+  let version = null, outdated = false; // the site's version as this page first heard it; it has since moved on
   const BEAT = 30_000, PATIENCE = 10_000;
   const drop = (why) => { for (const w of waiting.values()) w.reject(new Error(why)); waiting.clear(); };
   function connect() {
@@ -83,7 +84,11 @@ export function roomSocket({ game, token, name, onPoke = () => {}, onStatus = ()
     mine.onmessage = (e) => {
       heard = pinged; // anything the room sends is a sign of life
       let m; try { m = JSON.parse(e.data); } catch { return; }
-      if (m?.t === 'state') { waiting.get(m.rid)?.resolve(m); waiting.delete(m.rid); onPoke(m); }
+      if (m?.t === 'state') {
+        waiting.get(m.rid)?.resolve(m); waiting.delete(m.rid); onPoke(m);
+        // the room says which version of the site it runs: a later one than this page was opened on is said once ('outdated')
+        if (m.v) { version ??= m.v; if (m.v !== version && !outdated) { outdated = true; onStatus('outdated'); } }
+      }
       if (m?.t === 'error') { waiting.get(m.rid)?.reject(new Error(m.msg)); waiting.delete(m.rid); }
     };
     mine.onclose = (e) => lost(mine, e?.code);

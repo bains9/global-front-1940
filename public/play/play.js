@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -28,6 +28,7 @@ import { me as browser } from '/js/net.js';
 import { turnNews, sound, chime } from '/js/alert.js';
 import { follow, split } from '/js/follow.js';
 import { dice3d } from '/js/dice3d.js';
+import { tellUpdate } from '/js/install.js';
 
 const RULES_NAME = 'World War II G40 Balanced (TripleA)';
 const TOUCHY = matchMedia('(hover: none)').matches; // a finger, not a mouse: things are tapped, not dragged from the panel
@@ -107,6 +108,7 @@ let picking = {}, warned = new Set();           // pickUnits counts; places a wa
 let standing = { key: null, q: null, facts: null, said: null }; // what stands to be lost: the engine's `risks` for this state of the person's question; what was last told aloud
 let madeAt = { phase: null, n: 0 };              // how many moves this phase had made when its question was last taken up, to tell a move just made
 let acting = null, trouble = null, timer = null; // what is being sent, what went wrong, the next look
+let lineDown = false;                            // in a room: the line to it is down, and being opened again
 let misses = 0;                                  // looks that have failed in a row: each is tried a little later, and after LOOK_TRIES none by the clock
 /** The page has stopped trying to reach its game by itself (logic.mjs, lookAgainIn): the person can ask. */
 const gaveUp = () => trouble?.from === 'look' && misses > LOOK_TRIES;
@@ -237,7 +239,7 @@ const ending = () => resultOf(raw, { side: sideOfPlayer, power: powerOf, order: 
 let endTold = false; // the card of how it ended has been opened once
 
 /** What a look at the game showed, as one string: the screen is only drawn again when this changes. */
-const seen = () => JSON.stringify([running, kept, info, gone, asleep, waking, raw && [raw.answered, raw.busy, raw.over, raw.failed, raw.question, raw.step, rec.lines.length], trouble, gaveUp(), acting, me, seating]);
+const seen = () => JSON.stringify([lineDown, running, kept, info, gone, asleep, waking, raw && [raw.answered, raw.busy, raw.over, raw.failed, raw.question, raw.step, rec.lines.length], trouble, gaveUp(), acting, me, seating]);
 let drawn = null;
 
 /**
@@ -290,6 +292,11 @@ function show(got, asked, askedEvents) {
   if (fresh) { primed = true; fightNews(fights.events.filter((e) => e.n >= fresh.from), fresh.first); }
   try { watchNews(); } catch (e) { console.error(e); }
 }
+
+// The banner for a lost connection, and the notice of a new version stored by the service worker (the original's, js/main.js, js/install.js).
+const lostBanner = h('div.offline', { role: 'status', hidden: true });
+document.body.append(lostBanner);
+navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.t === 'update') tellUpdate(); });
 
 // The menu (the original's, js/game.js toggleMenu): the card of what happened, the invite link, the map's looks, the
 // switches that are kept on this device, and the way home. It stands at the end of the top bar whatever the bar shows.
@@ -1137,6 +1144,10 @@ document.addEventListener('keydown', (e) => {
 function render() {
   drawn = seen();
   sendTarget = null;
+  // a lost connection is said over the map, whatever the panel shows (the original's banner, js/main.js)
+  const lost = connectionWords({ lineDown, lookFailing: trouble?.from === 'look', gaveUp: gaveUp(), gone });
+  lostBanner.hidden = !lost;
+  if (lost) lostBanner.textContent = lost;
   const watched = watching.showing;
   drawGame(watched ? watched.game : game);
   who.textContent = me ? `You are ${me}` : '';
@@ -1796,7 +1807,8 @@ if (inRoom) {
     onStatus(status) {
       if (status === 'signin') location.replace(`/g/${net.game}`);
       else if (status === 'missing') { gone = true; clearTimeout(timer); render(); }
-      else refresh(); // open again, or down: look now, and by the clock while it is down
+      else if (status === 'outdated') tellUpdate(); // said once, with a Reload button: nobody is reloaded in the middle of a turn
+      else { lineDown = status === 'offline'; refresh(); } // open again, or down: look now, and by the clock while it is down
     },
   });
   document.addEventListener('visibilitychange', tellSeen);

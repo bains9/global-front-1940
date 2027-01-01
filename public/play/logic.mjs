@@ -453,6 +453,17 @@ export function turnOf(state, players) {
   return turn < 0 ? null : { round: state.step.round, turn, order: players, winner: state.over ? true : null };
 }
 /**
+ * What the banner over the map says of the connection (the original's "Connection lost. Reconnecting…", js/main.js),
+ * or null when there is nothing to say. `lineDown`: the line to the room is down; `lookFailing`: looks at the game
+ * fail; `gaveUp`: they are no longer tried by the clock; `gone`: the game was deleted.
+ */
+export function connectionWords({ lineDown, lookFailing, gaveUp, gone }) {
+  if (gone || !(lineDown || lookFailing)) return null;
+  // (a line that is down is opened again for as long as it takes, and a look follows when it is up: only looks that fail with no line trying are left to the person)
+  return gaveUp && !lineDown ? 'The game cannot be reached. Press Try again in a moment.' : 'Connection lost. Reconnecting…';
+}
+
+/**
  * Going back into the phase before (the keeper's `before`; the original's "Back to Combat"): what its button says, what
  * is asked first, and what is said while it happens. Null for a step that is none of a turn's phases.
  * @param step  the engine's name for the step gone back into, such as "germansCombatMove"
