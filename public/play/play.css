@@ -168,3 +168,18 @@ details.play-income > .section { gap: 4px; }
 .play-main .waiting .play-give { display: inline-flex; gap: 6px; align-items: center; }
 .play-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
 .play-acts .play-give { display: inline-flex; }
+
+/* ---- a phone. The original's own rules for 860 px and less (app.css) wrap the bar and stack the map over the panel;
+   these are for what this page has that the original has not, or lays out its own way. */
+@media (max-width: 860px) {
+  .board .rules-tag small { display: none; } /* one line: the card of what happened stands clear of it */
+  .play-log { flex: 0 0 76px; min-height: 0; } /* the controls come first: the log keeps its head and a line or two, and is scrolled */
+  .play-log.chatting { flex-basis: 45%; } /* the chat, while it is the tab showing, has room to be read */
+  .play-log.folded { flex-basis: auto; }
+  .board .regions { flex-wrap: nowrap; overflow-x: auto; max-width: calc(100% - 64px); scrollbar-width: none; } /* one row, slid sideways, not two rows over the map */
+  .board .regions::-webkit-scrollbar { display: none; }
+  .board .regions button { flex: none; }
+}
+/* the three victory counts say "Europe", "Pacific" and "capitals" there, and the bar stays two rows */
+@media (max-width: 480px) { .play-top .stat small .wide { display: none; } }
+

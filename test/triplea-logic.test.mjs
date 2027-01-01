@@ -1258,6 +1258,20 @@ test('the rules a game is played by are named on the map, not in a corner of the
   assert.doesNotMatch(css, /play-rules/);
 });
 
+// ---- a phone (measured at 375 px on 1 Jan: the bar was three rows and 150 px, the log took 120 px of a 298 px panel,
+// the rules tag's second line sat under the recap card, the region buttons were two rows over the map)
+test('at phone width the bar is short, the controls come before the log, and the map is not covered by buttons', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../public/play/play.css', import.meta.url), 'utf8');
+  const js = await readFile(new URL('../public/play/play.js', import.meta.url), 'utf8');
+  const phone = /@media \(max-width: 860px\) \{([\s\S]*?)\n\}/.exec(css.slice(css.indexOf('---- a phone')))?.[1] ?? '';
+  assert.match(phone, /\.play-log \{[^}]*flex: 0 0 76px/, 'the log keeps its head and a line or two');
+  assert.match(phone, /\.board \.rules-tag small \{ display: none; \}/, 'the rules tag is one line');
+  assert.match(phone, /\.board \.regions \{[^}]*flex-wrap: nowrap/, 'the region buttons are one row');
+  assert.match(css, /@media \(max-width: 480px\) \{ \.play-top \.stat small \.wide \{ display: none; \} \}/, 'the victory counts have short names');
+  assert.match(js, /h\('span\.wide', 'Axis · '\)/, 'and the page marks the part of a name that a phone leaves out');
+});
+
 // ---- the panel is redrawn whole at every change, so the browser must not "anchor" its scroll: in Chrome each press of a
 // count's "+" moved the panel 20 px and the next press at the same spot missed (seen on the test copy, 31 Dec)
 test('the panel\'s scroll is left where the player put it when the panel is redrawn', async () => {

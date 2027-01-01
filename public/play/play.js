@@ -99,6 +99,7 @@ let table = defaultRows(), research = false;     // the table a new game would s
 let setup = false;                               // the table is being set for a new game while one is running
 let cart = {}, repairs = {};                     // buying: { theirType: n }, { unit id: points }
 let sendTarget = null;                           // sends the move pointed at, while its card is up (the Enter key's yes)
+let orderShown = null;                           // the place whose order card was last brought into view
 let sel = null, reach = null, target = null, extra = {}; // moving: the stack picked; where it can go; the place clicked; { raid, ship, way } for the order
 let drop = null;                                 // units dropped on a place, and the box there that asks how many go: { q, from, to, at, spot, keys, raids }
 let reachOut = Promise.resolve();                 // the ask about a selection that is out, for the next one to wait for
@@ -356,8 +357,8 @@ function renderTop() {
     h('div.top-right',
       h('div.stat', h('b.num', `R${over ? end?.round ?? strip.round : strip.round}`), h('small', over ? 'Final round' : 'Round')),
       over ? null : purseStat(raw.step.player),
-      (v.theatres ?? []).map((t) => h('div.stat', { title: cities }, h('b.num', `${t.held}/${t.target}`), h('small', `Axis · ${t.name.replace('the ', '')}`))),
-      h('div.stat', { title: cities }, h('b.num', `${v.capitalsTaken}/3`), h('small', 'Axis capitals taken'))));
+      (v.theatres ?? []).map((t) => h('div.stat', { title: cities }, h('b.num', `${t.held}/${t.target}`), h('small', h('span.wide', 'Axis · '), t.name.replace('the ', '')))),
+      h('div.stat', { title: cities }, h('b.num', `${v.capitalsTaken}/3`), h('small', h('span.wide', 'Axis '), 'capitals', h('span.wide', ' taken')))));
 }
 
 /** Which of this person's income lists are unfolded: the panel is redrawn whole, so it is kept here. */
@@ -817,6 +818,12 @@ function risksNow() {
   const q = raw?.question;
   return standingRisks(q && standing.q === q.id && standing.facts && mineNow() ? q : null, standing.facts, raw?.board, { place: placeName, unit: cardWords.unit });
 }
+/** Brings a place chosen from a list onto the map: into view, and on a small screen close enough to see its pieces. */
+function goTo(id) {
+  if (!id) return;
+  if (matchMedia('(max-width: 860px)').matches) board.centerOn(id, Math.max(board.cam.k, board.minK() * 3));
+  else board.bringIntoView(id);
+}
 /** Goes to units at risk and picks them (of planes still to land, the planes alone): the map then shows where they can go. */
 function showRisk(row, kind) {
   const id = ourZone(row.place, names), q = raw.question;
@@ -1202,6 +1209,9 @@ function render() {
   const nth = had ? [...panel.querySelectorAll(active.tagName)].filter((el) => mark(el) === had).indexOf(active) : -1;
   clear(panel).append(...parts);
   if (had) { const same = [...panel.querySelectorAll(active.tagName)].filter((el) => mark(el) === had); (same[nth] ?? same[0])?.focus({ preventScroll: true }); }
+  // a move newly pointed at: its card, with the button that sends it, is brought into view (on a phone the panel is short, and the card is far down it)
+  if (target && target !== orderShown) panel.querySelector('.order')?.scrollIntoView({ block: 'nearest' });
+  orderShown = target;
   drawLog();
   try { fight.render(); } catch (e) { console.error(e); } // a scene that cannot be drawn leaves the panel, which asks the same question
   try { plan.render(); } catch (e) { console.error(e); } // nor does a card that cannot be drawn stop the moves
@@ -1228,6 +1238,7 @@ function drawLog() {
   const rows = [h('div.play-log-head', inRoom ? [tab('log', 'Log'), tab('chat', chatLabel(chat.length, unseen), unseen > 0)] : h('b', 'Log'), fold)];
   logBox.classList.toggle('folded', folded);
   logBox.setAttribute('aria-label', chatting ? 'Chat' : 'What has happened');
+  logBox.classList.toggle('chatting', chatting); // (a phone gives the chat more room than it gives the log)
   if (chatting) {
     const lines = chatLines(chat, (power) => POWERS[power]?.name ?? null);
     if (!lines.length) rows.push(h('p.dim', 'Nobody has written yet. Messages go to everyone in the game.'));
@@ -1571,7 +1582,7 @@ function movePanel(q) {
   if (!sel) {
     const stacks = Object.keys(raw.board).filter((name) => ourZone(name, names) && stackOf(raw.board, name, q.seat).length).sort((a, b) => placeName(a).localeCompare(placeName(b)));
     out.push(h('p', 'Click one of your stacks on the map, or choose it here.'),
-      h('details.play-list', h('summary', `Your stacks (${stacks.length})`), h('div.play-rows', stacks.map((name) => h('button.btn', { on: { click: () => select(ourZone(name, names)) } }, placeName(name))))));
+      h('details.play-list', h('summary', `Your stacks (${stacks.length})`), h('div.play-rows', stacks.map((name) => h('button.btn', { on: { click: () => { const id = ourZone(name, names); goTo(id); select(id); } } }, placeName(name))))));
   } else {
     const all = linesOf(raw.board, sel.name, q.seat), loose = all.filter((l) => !l.on), aboard = all.filter((l) => l.on);
     out.push(h('h3', `From ${zoneName(sel.zone)}`), h('div.play-rows', loose.map((l) => lineRow(l, all, power))));
@@ -1596,7 +1607,7 @@ function movePanel(q) {
     const ids = [...reach.entries.keys()].sort((a, b) => zoneName(a).localeCompare(zoneName(b)));
     out.push(h('details.play-list', h('summary', `Places in reach (${ids.length})`), h('div.play-rows', ids.map((id) => {
       const e = reach.entries.get(id), tag = `${attack && (e.battle || e.takes.length) ? ' (attack)' : e.load ? ' (board ships)' : ''}${e.landing ? ' (by sea)' : ''}`;
-      return h('button.btn', { on: { click: () => { target = id; extra = {}; drop = null; render(); } } }, `${zoneName(id)}${tag}`);
+      return h('button.btn', { on: { click: () => { target = id; extra = {}; drop = null; goTo(id); render(); } } }, `${zoneName(id)}${tag}`);
     }))));
   }
   // the battles planned so far, for whoever does not point at the map: each opens its card
@@ -1636,7 +1647,7 @@ function orderCard(q, spot, all) {
   const mine = stackOf(raw.board, theirZone(target, names), q.seat).length > 0;
   const choose = (label, key, choices, none) => h('label.play-pick', label, ' ',
     h('select', { on: { change: (e) => { extra = { ...extra, [key]: e.target.value || null }; render(); } } }, [[none, '']].concat(choices.map((c) => [c.label, c[key]])).map(([text, value]) => h('option', { value, selected: (extra[key] ?? '') === value }, text))));
-  return h('div.note', { role: 'group', 'aria-label': 'The move you pointed at' },
+  return h('div.note.order', { role: 'group', 'aria-label': 'The move you pointed at' },
     h('p', h('b', `${what}?`)),
     h('p', sentence(`Going: ${lineWords(all, going, pieceName)}`)),
     total(staying) ? h('p', sentence(`Staying: ${lineWords(all, staying, pieceName, true)}${spot.load ? ' (the ships there have no more room, or these cannot board)' : sea?.steps ? ' (the ships have no more room, or these cannot make a landing)' : ''}`)) : null,
