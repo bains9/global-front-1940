@@ -1245,6 +1245,19 @@ test('the last button of a turn says what ending it collects', () => {
   assert.equal(collectWords(null), '');
 });
 
+// ---- which rules a game is played by is said on the map itself, at every width (Par, of the original: "it doesn't
+// display which game version you are playing anywhere"); the top bar's copy was hidden on every screen but the widest
+test('the rules a game is played by are named on the map, not in a corner of the top bar that most screens hide', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const js = await readFile(new URL('../public/play/play.js', import.meta.url), 'utf8');
+  const html = await readFile(new URL('../public/play/index.html', import.meta.url), 'utf8');
+  const css = await readFile(new URL('../public/play/play.css', import.meta.url), 'utf8');
+  assert.match(js, /board\.el\.append\(rulesTag\)/, 'the tag is put on the board, as the original puts its own');
+  assert.match(js, /h\('div\.rules-tag'/, 'with the original\'s own look (app.css .rules-tag)');
+  assert.doesNotMatch(html, /id="rules"/);
+  assert.doesNotMatch(css, /play-rules/);
+});
+
 // ---- the panel is redrawn whole at every change, so the browser must not "anchor" its scroll: in Chrome each press of a
 // count's "+" moved the panel 20 px and the next press at the same spot missed (seen on the test copy, 31 Dec)
 test('the panel\'s scroll is left where the player put it when the panel is redrawn', async () => {

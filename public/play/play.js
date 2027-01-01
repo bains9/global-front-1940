@@ -30,7 +30,9 @@ import { follow, split } from '/js/follow.js';
 import { dice3d } from '/js/dice3d.js';
 import { tellUpdate, startOffline, canInstall, installGame } from '/js/install.js';
 
-const RULES_NAME = 'World War II G40 Balanced (TripleA)';
+// Which rules a game is played by. Until a game can ask for a rules file of ours (the plan's Tasks 5 and 6) every game
+// on this page is played by TripleA's own file for Global 1940, its Balanced version.
+const RULES = { name: 'Global 1940 Balanced', by: 'TripleA\'s own rules file', blurb: 'This game is played by TripleA\'s own rules for Global 1940, in their Balanced version. The rule sets of the original game (Standard, Tournament, Bloodbath) are being moved over to this engine.' };
 const TOUCHY = matchMedia('(hover: none)').matches; // a finger, not a mouse: things are tapped, not dragged from the panel
 const engine = { newGame, addUnit, seatCarriers, isSeaZone };
 const FACILITY = { factory_minor: ['factory-minor', 'Minor factory'], factory_major: ['factory-major', 'Major factory'], factory_upgrade: ['factory-major', 'Factory upgrade'], airfield: ['airbase', 'Air base'], harbour: ['navalbase', 'Naval base'] };
@@ -43,7 +45,6 @@ const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 const panel = document.getElementById('panel'), logBox = document.getElementById('log'), who = document.getElementById('who');
 const net = netFor(location, { token: () => browser.token }), inRoom = net.mode === 'room';
-document.getElementById('rules').textContent = RULES_NAME;
 
 // ---- who this tab is: a name, kept for the tab. Sign-in comes with the server.
 // A browser that will not keep anything still plays: the name then lasts as long as the page.
@@ -67,6 +68,9 @@ await loadPieces().catch(() => {});
 // only the main mouse button (or a tap) acts: any other button on the map does nothing here
 let live = false; // the page has taken in its game: until then a click or a drag on the map does nothing
 const board = new Board(document.getElementById('host'), { onClick: (zone, event, piece) => { if (live && !watching.showing && !event?.button) { looked = zone; clickZone(zone, piece, !!event?.shiftKey); render(); } }, onHover() {}, onGrab: (zone, piece, touch) => (live && !watching.showing ? grab(zone, piece, touch) : null) });
+// which rules this game is played by, on the map at every width (the original's tag, js/game.js rulesTag)
+const rulesTag = h('div.rules-tag', { title: RULES.blurb }, h('b', RULES.name), h('small', RULES.by));
+board.el.append(rulesTag);
 Object.assign(board, { stackFoot: {}, labelLift: {}, roadText: 'Burma Road' }); // what the board's first layout reads before a game is drawn
 const blank = newGame({ rules: 'standard', setup: [] }), R = getRules(blank);
 board.render(blank);
