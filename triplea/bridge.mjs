@@ -33,7 +33,7 @@ const freePort = () => new Promise((resolve, reject) => {
  */
 export function createBridge({ javaHome, install, xml, doorUrl = null, work, site, pages, port = 8796, quiet = false, ours = null }) {
   const log = quiet ? () => {} : (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
-  const keptFile = path.join(work, 'kept.json'), pendingFile = path.join(work, 'pending.json'), refusedFile = path.join(work, 'refused.jsonl'), beganFile = path.join(work, 'began.json');
+  const keptFile = path.join(work, 'kept.json'), pendingFile = path.join(work, 'pending.json'), refusedFile = path.join(work, 'refused.jsonl'), beganFile = path.join(work, 'began.json'), endedFile = path.join(work, 'ended.json');
   const asks = { count: 0, last: 0, slowest: 0 };
   let server = null, listening = port, java = null;
   const bridge = { url: null, start, stop, killJava };
@@ -51,7 +51,7 @@ export function createBridge({ javaHome, install, xml, doorUrl = null, work, sit
   const read = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
   const forget = (file) => fs.rmSync(file, { force: true });
   /** What the keeper keeps, as files in the work folder. */
-  const named = { kept: keptFile, pending: pendingFile, began: beganFile, refused: refusedFile };
+  const named = { kept: keptFile, pending: pendingFile, began: beganFile, ended: endedFile, refused: refusedFile };
   // the battles blow by blow (`battles`, `battles.<n>`) are files of their own beside those
   const fileOf = new Proxy(named, { get: (files, key) => files[key] ?? (/^battles(\.\d+)?$/.test(key) ? path.join(work, `${key}.json`) : undefined) });
   const store = {
@@ -119,7 +119,7 @@ export function createBridge({ javaHome, install, xml, doorUrl = null, work, sit
     'POST /api/new': (body) => keeper.newGame(body),
     'POST /api/resume': (body) => keeper.carryOn(body),
     'POST /api/answer': ({ id, answer, as }) => keeper.answer({ id, answer, from: as }),
-    'POST /api/back': ({ as }) => keeper.back({ from: as }),
+    'POST /api/back': ({ as, earlier }) => keeper.back({ from: as, earlier: earlier === true }),
     'POST /api/seat': (body) => keeper.seat(body),
     'POST /api/go': (body) => keeper.go(body),
     'POST /api/ask': async (body) => {

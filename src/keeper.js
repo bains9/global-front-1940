@@ -78,6 +78,7 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
   let changing = false;    // a new game is being started: the program still running is the old game's, and no save of it is kept
   let epoch = null;        // names this run of the engine: new with every game, going back and carrying on, so a page can tell its copy of the record is another one
   let began = null;        // the save made as the step now being played began, to go back to: { save, count, answered, dice, game, step, round, player }
+  let ended = null;        // the save at the question whose answer ended a phase, to go back into that phase: the same, with `seat` and `next` (the step that followed)
   let waitingToSeat = 0;   // seat changes asked for and not yet made: our players stop answering so that they can be
   const bots = new Map();  // a player of ours for each such seat, made when it is first asked something
   const played = { answers: 0, plain: 0, refused: 0 }; // our players' own answers; plain ones sent in their place; lines written to the refusals list
@@ -145,6 +146,7 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
     kept = store.get('kept');
     mine = { ...(kept?.ours ?? {}) }; kinds = { ...(kept?.kinds ?? kept?.seats ?? {}) }; people = { ...(kept?.people ?? {}) };
     began = store.get('began');
+    ended = store.get('ended');
     feed = { next: 0, first: 0, fed: 0, ...(store.get('battles') ?? {}) };
   }
   /** Keeps a save, unless it is older than the one kept or set out before the game was changed. The store is written first. */
@@ -228,6 +230,7 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
   const viewOf = (running, s) => ({
     running, kept: kept && { count: kept.count, answered: kept.answered }, state: s, ours: { seats: mine, ...played }, seats: kinds, people,
     back: running && s && !noWayBack(s) ? { step: began.step, round: began.round, player: began.player } : null, epoch,
+    before: running && s && !noWayBefore(s) ? { step: ended.step, round: ended.round, player: ended.player } : null,
   });
   /**
    * Sends an answer on, and returns once a kept save holds it.
@@ -235,6 +238,10 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
    *              look that page would ask for next comes back with the answer (`view`)
    */
   async function send(id, answer, page = null) {
+    // where the game rests as the answer is given, if a save was kept there: should the answer end a phase, that save is the way back into it
+    const from = resting?.question?.id === id && kept && kept.answered === resting.answered
+      ? { save: kept.save, count: kept.count, answered: kept.answered, dice: resting.dice ?? 0, game: resting.game ?? null, step: resting.step?.name, round: resting.step?.round, player: resting.step?.player, seat: resting.question.seat }
+      : null;
     store.put('pending', { id, answer, game: kept?.game ?? null });
     forget(); // the game is about to move
     const { taken } = await call('POST', '/answer', { id, answer });
@@ -243,6 +250,7 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
     if (store.get('pending')?.id === id) store.del('pending');
     const s = at ?? await where();
     noteBeginning(s);
+    noteEnding(from, s);
     keptFor = at || !s.question ? mark(s) : null; // at a question no save was made at, a fresh one is taken on the next look
     return { taken, state: s, ...(at && page && { view: viewOf(true, s) }) };
   }
@@ -266,6 +274,29 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
     const same = began && s?.question && began.game === (s.game ?? null) && began.step === s.step?.name && began.round === s.step?.round;
     if (same && (s.dice ?? 0) !== began.dice) return 'The dice have been rolled since this phase began, so it cannot be started again.';
     if (!same || mine[s.question.seat] || s.answered <= began.answered) return 'There is nothing to go back to: this phase has only just begun.';
+    return null;
+  }
+
+  // ---- going back into the phase before: the answer that ended a phase is taken back
+  /**
+   * Remembers the save an answer was given at, when that answer ended a phase of a person's turn and the same person is
+   * now asked the first thing of the next one, with no die thrown in between. It is kept while that next phase is
+   * played (started again, the way back is open once more) and forgotten once the game has gone on past it.
+   */
+  function noteEnding(from, s) {
+    const on = from && !mine[from.seat] && s?.question && !mine[s.question.seat] && s.step?.first === true && s.step.name !== from.step
+      && s.step.round === from.round && s.step.player === from.player && (s.game ?? null) === from.game && (s.dice ?? 0) === from.dice;
+    if (on) { ended = { ...from, next: s.step.name }; store.put('ended', ended); }
+    else if (ended && !(s?.question && s.step?.name === ended.next && s.step.round === ended.round && s.step.player === ended.player && (s.game ?? null) === ended.game && (s.dice ?? 0) === ended.dice)) {
+      ended = null; store.del('ended');
+    }
+  }
+  /** Why the phase before the one being played cannot be gone back into, or null if it can: only at the very start of the next phase of the same turn, and never past the dice. */
+  function noWayBefore(s) {
+    const here = ended && s?.question && ended.game === (s.game ?? null) && ended.next === s.step?.name && ended.round === s.step?.round && ended.player === s.step?.player && !mine[s.question.seat];
+    if (!here) return 'There is no earlier phase of this turn to go back into.';
+    if ((s.dice ?? 0) !== ended.dice) return 'The dice have been rolled since that phase was ended, so it cannot be gone back into.';
+    if (s.step.first !== true) return 'Something has been done in this phase: start it again first.';
     return null;
   }
 
@@ -402,6 +433,7 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
       if (kept) { if (store.aside) store.aside('kept'); else store.del('kept'); kept = null; }
       store.del('pending');
       store.del('began'); began = null;
+      store.del('ended'); ended = null;
       noBattles();
       keptFor = null;
       const at = round;
@@ -465,16 +497,21 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
     await settle();
     return { taken: sent.taken, state: await where() };
   });
-  /** A person starts the phase they are in again, from the save made as it began. Never past the dice. */
-  const back = ({ from } = {}) => inTurn(async () => {
+  /**
+   * A person starts the phase they are in again, from the save made as it began. Never past the dice.
+   * `earlier`: they go back into the phase before instead, as it stood when they ended it (the answer that ended it is
+   * taken back), which is open only while nothing has been done in the new phase.
+   */
+  const back = ({ from, earlier = false } = {}) => inTurn(async () => {
     if (!kept || !(await health())?.started) throw new Refused(409, 'No game is running.');
     const s = await where();
     if (from !== undefined) {
       const name = nameOf(from), holder = s.question ? people[s.question.seat] : undefined;
       if (holder && holder !== name) throw new Refused(403, `That is ${holder}'s phase (${s.question.seat}).`);
     }
-    const why = noWayBack(s);
+    const why = earlier ? noWayBefore(s) : noWayBack(s);
     if (why) throw new Refused(409, why);
+    const goal = earlier ? ended : began;
     const after = { game: s.game, count: kept.count, answered: s.answered, dice: s.dice ?? 0 };
     const at = ++round; // a save of the program about to be stopped, still on its way, is not kept
     changing = true;
@@ -484,7 +521,7 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
       forget();
       await engine.down();
       await engine.up();
-      try { await call('POST', '/start', { save: began.save, seats: kept.seats ?? {}, after }, 120000); freshProgram(); epoch = crypto.randomUUID(); forget(); } catch (e) {
+      try { await call('POST', '/start', { save: goal.save, seats: kept.seats ?? {}, after }, 120000); freshProgram(); epoch = crypto.randomUUID(); forget(); } catch (e) {
         // The engine would not. As after any restart, the newest kept save is the game.
         log(`the engine would not go back: ${e.message}`);
         await call('POST', '/start', { save: kept.save, seats: kept.seats ?? {} }, 120000); freshProgram(); epoch = crypto.randomUUID(); forget();
@@ -493,8 +530,13 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
       }
       const now = await settled();
       changing = false;
-      if (keep(await call('POST', '/save', {}), at)) { keptFor = mark(now); began = null; noteBeginning(now); }
-      log(`${now.step?.player}: ${now.step?.name} is started again`);
+      if (keep(await call('POST', '/save', {}), at)) {
+        keptFor = mark(now);
+        began = null; // (a phase gone back into has no beginning kept any more: what was done in it is taken back one thing at a time)
+        noteBeginning(now);
+      }
+      if (earlier && ended) { ended = null; store.del('ended'); } // the way back has been taken
+      log(`${now.step?.player}: ${now.step?.name} is ${earlier ? 'gone back into' : 'started again'}`);
       return { state: await where() };
     } finally { changing = false; }
   });

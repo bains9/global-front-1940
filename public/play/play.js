@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -93,6 +93,7 @@ let qid = null;                                  // the number of the question o
 let table = defaultRows(), research = false;     // the table a new game would start from
 let setup = false;                               // the table is being set for a new game while one is running
 let cart = {}, repairs = {};                     // buying: { theirType: n }, { unit id: points }
+let sendTarget = null;                           // sends the move pointed at, while its card is up (the Enter key's yes)
 let sel = null, reach = null, target = null, extra = {}; // moving: the stack picked; where it can go; the place clicked; { raid, ship, way } for the order
 let drop = null;                                 // units dropped on a place, and the box there that asks how many go: { q, from, to, at, spot, keys, raids }
 let reachOut = Promise.resolve();                 // the ask about a selection that is out, for the next one to wait for
@@ -271,8 +272,8 @@ function show(got, asked, askedEvents) {
   let fresh = null; // battle events newly taken in, for the scene: { from, first }
   asleep = !!got.asleep; waking = !!got.waking;
   ({ running, kept, asks } = got);
-  info = inRoom ? { ...roomSeats(got.room), people: {}, back: got.back ?? null, room: got.room ?? null }
-    : { seats: got.seats ?? {}, people: got.people ?? {}, back: got.back ?? null, room: null, mine: [] };
+  info = inRoom ? { ...roomSeats(got.room), people: {}, back: got.back ?? null, before: got.before ?? null, room: got.room ?? null }
+    : { seats: got.seats ?? {}, people: got.people ?? {}, back: got.back ?? null, before: got.before ?? null, room: null, mine: [] };
   if (inRoom && got.room?.name) roomTitle = got.room.name;
   if (got.war) lastWar = JSON.stringify(got.war); // what the room's next nudge says if nothing has moved since
   if (got.state && !waking) { // the room's picture of a game being woken has no record with it
@@ -798,6 +799,8 @@ function many(word, n) { return n > 1 && /[a-rt-xz]$/i.test(word) ? `${word}s` :
 const logWords = { ...cardWords, name: powerName };
 /** The card for what has happened since this person last looked, when a question opens for them. */
 function openCard() {
+  // this person has just gone back (into the phase before, or to the start of this one): the record was begun again, and nothing in it is news to them
+  if (wentBack) { wentBack = false; card = null; markSeen(); return; }
   if (seenAt >= rec.lines.length) { card = null; return; }
   // from where this person last looked: what others did, and what was done with their own seats while they were away
   card = recapNow(seenAt);
@@ -822,6 +825,7 @@ const sinceMine = () => recapNow(null);
 // card, and lights up on the map while it is pointed at.
 const recapBox = h('div.recap', { hidden: true });
 document.getElementById('host').append(recapBox);
+let wentBack = false;  // this person has just asked to go back: the recap card does not open for the record that comes of it
 let recapDrawn = null; // what the card on screen was drawn from: it is left be while that stands (someone may be reading further down)
 const unitCost = {};   // what each kind of unit costs, as this person's own buying questions have told it
 const WHOM = { Allies: 'the Allies', Axis: 'the Axis', TrueNeutrals: 'the strict neutrals', Russians: 'Russia' };
@@ -1050,15 +1054,36 @@ function watchPanel() {
     h('p.play-small', 'You can turn this off in the menu.')].filter(Boolean);
 }
 document.addEventListener('visibilitychange', () => { if (watching.showing) runClock(); });
+// The keys (the original's, js/game.js `keys`): Esc puts away the nearest thing that is open, one thing a press; Enter
+// says yes to an open how-many box; U and Ctrl+Z undo. Nothing is done while a field or a dialog has the keys.
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-  if (menuWrap.querySelector('.menu')) { e.preventDefault(); closeMenu(); menuBtn.focus(); } // an open menu closes first
-  else if (watching.showing) { e.preventDefault(); skipShows(); }
+  // (a how-many box takes its own keys while it has them, and marks them taken)
+  if (e.defaultPrevented || e.target.closest?.('input, textarea, select, dialog') || document.querySelector('dialog[open]')) return;
+  const box = dropNow() ? howMany : putNow() ? putBox : null;
+  if (e.key === 'Escape') {
+    if (menuWrap.querySelector('.menu')) { closeMenu(); menuBtn.focus(); }
+    else if (board.carry) board.letGo();
+    else if (watching.showing) skipShows();
+    else if (box === howMany || (sel && target)) closeDrop(); // "not there": the units stay picked
+    else if (box === putBox) closePut();
+    else if (play) { stopPlay(); render(); }
+    else if (card && !recapBox.hidden) closeRecap();
+    else if (sel || looked) { sel = null; reach = null; target = null; drop = null; extra = {}; looked = null; render(); }
+    else return;
+    e.preventDefault();
+  } else if (e.key === 'Enter' && !e.target.closest?.('button, a, summary')) {
+    if (box) box.go(); else if (sendTarget && !acting) sendTarget(); else return; // yes to the move, or the placing, in hand
+    e.preventDefault();
+  } else if ((e.key.toLowerCase() === 'z' && (e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey) || (e.key.toLowerCase() === 'u' && !e.ctrlKey && !e.metaKey && !e.altKey)) {
+    e.preventDefault();
+    pressUndo();
+  }
 });
 
 // ---- the screen
 function render() {
   drawn = seen();
+  sendTarget = null;
   const watched = watching.showing;
   drawGame(watched ? watched.game : game);
   who.textContent = me ? `You are ${me}` : '';
@@ -1098,7 +1123,7 @@ function render() {
   // Built first, then put on the page: a part that throws leaves the old panel standing and says so, never a blank one.
   let parts;
   // (in a game that has ended the place clicked is told right under the result: the map is there to be looked over)
-  try { parts = watched ? watchPanel() : [head(), note(), keptCard(), playBar(), raw?.over ? placeBox() : null, ...body(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), odd()].filter(Boolean); }
+  try { parts = watched ? watchPanel() : [head(), note(), keptCard(), playBar(), raw?.over ? placeBox() : null, ...body(), beforeBox(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), odd()].filter(Boolean); }
   catch (e) { console.error(e); parts = [h('div.note.bad', { role: 'alert' }, 'This panel could not be drawn. The game is unharmed; it is tried again at the next look.')]; drawn = null; }
   // The whole panel is made anew, so what had the focus is found again: the same kind of control with the same words.
   const mark = (el) => `${el.tagName}|${el.id || el.getAttribute('aria-label') || el.textContent.slice(0, 60)}`;
@@ -1360,21 +1385,39 @@ function lineRow(line, all, power) {
   return unitRow(line.type, power, beside ? `${line.count} here, carrying nothing` : `${line.count} here`, n, line.count, set);
 }
 
+/** Takes back something done in this phase. A landing across the sea is several moves to the engine: they are taken back together, the newest first. */
+const undoMade = (m) => act(m.legs ? m.legs.map((n) => ({ undo: n })) : { undo: m.n }, 'Taking it back…');
+/** What has been done in the phase of the open question, in words, with whether each can be taken back. */
+const madeNow = (q) => (q && (q.kind === 'move' || q.kind === 'place') ? madeWords(q.made, pieceName, placeName, q.kind === 'move' ? seaName : null) : []);
+/** Goes back into the phase before, once the person has said yes (the keeper's `before`; the original's "Back to Combat"). */
+async function goBefore() {
+  const words = info.before && beforeWords(info.before.step);
+  if (words && await ask(words.ask, 'Go back')) { wentBack = true; begin(() => net.back(me, true), null, words.saying); }
+}
+/** The way back into the phase before, where it is open: at the very start of a phase, before anything is rolled. */
+function beforeBox() {
+  const words = mineNow() && info.before ? beforeWords(info.before.step) : null;
+  return words ? h('div.play-actions', h('button.btn', { title: 'Undo (U)', on: { click: goBefore } }, words.button)) : null;
+}
+/** The undo key (U, Ctrl+Z): the newest thing done in this phase is taken back, or with nothing done, the phase before is gone back into. */
+function pressUndo() {
+  if (acting || watching.showing || play || fight.on) return;
+  const todo = undoKey({ mine: mineNow(), made: madeNow(raw?.question), before: info.before });
+  if (todo?.undo) undoMade(todo.undo); else if (todo?.before) goBefore();
+}
 /** What has been done in this phase, with the ways to take it back. */
 function history(q) {
-  const out = [], made = madeWords(q.made, pieceName, placeName, q.kind === 'move' ? seaName : null);
-  // a landing across the sea is several moves to the engine: they are taken back together, the newest first
-  const undo = (m) => act(m.legs ? m.legs.map((n) => ({ undo: n })) : { undo: m.n }, 'Taking it back…');
+  const out = [], made = madeNow(q), undo = undoMade;
   if (made.length) {
     out.push(h('h3', q.kind === 'place' ? 'Placed this turn' : 'Moves made in this phase'),
       h('ul.play-made', made.map((m) => h('li', h('span', m.text), m.canUndo ? h('button.btn.small', { 'aria-label': `Take back: ${m.text}`, on: { click: () => undo(m) } }, 'Take back')
         : h('span.play-small', 'A later move depends on it')))));
-    if (made.at(-1).canUndo) out.push(h('div.play-actions', h('button.btn', { on: { click: () => undo(made.at(-1)) } }, 'Take back the last one')));
+    if (made.at(-1).canUndo) out.push(h('div.play-actions', h('button.btn', { title: 'Undo (U)', on: { click: () => undo(made.at(-1)) } }, 'Take back the last one')));
   }
   if (lastCard && !card && !play) out.push(h('div.play-actions', h('button.btn.ghost', { on: { click: () => { card = lastCard; render(); } } }, 'What happened since my last turn')));
   if (info.back) {
     out.push(h('div.play-actions', h('button.btn', { on: { click: async () => {
-      if (await ask('Start this phase again? Everything you have done in it is undone. Nothing has been rolled yet, so nothing is lost.', 'Start the phase again')) begin(() => net.back(me), null, 'Going back to the start of the phase…');
+      if (await ask('Start this phase again? Everything you have done in it is undone. Nothing has been rolled yet, so nothing is lost.', 'Start the phase again')) { wentBack = true; begin(() => net.back(me), null, 'Going back to the start of the phase…'); }
     } } }, 'Start this phase again')));
   }
   return out;
@@ -1473,6 +1516,8 @@ function orderCard(q, spot, all) {
   const escort = attack && !raids.length && escortOnly(spot, all, sel.counts), escorting = extra.raid && all.some((l) => going[l.key] && spot.parts[l.key]?.escort && !spot.parts[l.key].raid);
   const what = extra.raid ? (escort ? `Escort the raid on ${there}` : `Bomb ${there}`) : dropWords(spot, there, attack).text;
   const yes = extra.raid ? (escort ? 'Send the escort' : 'Send the raid') : spot.load ? 'Board' : attack && spot.battle ? 'Attack' : spot.unload ? 'Land them' : 'Move them';
+  const send = () => act(orders, sending(spot, orders, there));
+  sendTarget = orders.length ? send : null;
   // a landing across the sea: its orders in words, the sea to land from where there is a choice, the sea battle that comes first
   const sea = extra.raid ? null : dropView({ spot, there, attack, lines: all, counts: sel.counts, keys: Object.keys(going), name: pieceName, word: unitWord, way: wayNow(spot), place: placeName });
   const mine = stackOf(raw.board, theirZone(target, names), q.seat).length > 0;
@@ -1490,8 +1535,8 @@ function orderCard(q, spot, all) {
     escorting ? h('p.play-small', 'Escorts fight only the planes that rise to meet the raid.') : null,
     ships.length ? choose('Which ship:', 'ship', ships, 'any with room') : null,
     h('div.play-actions',
-      h('button.btn.primary.big', { disabled: !orders.length, on: { click: () => act(orders, sending(spot, orders, there)) } }, yes),
-      h('button.btn', { on: { click: () => closeDrop() } }, 'Not there'),
+      h('button.btn.primary.big', { disabled: !orders.length, title: 'Enter', on: { click: send } }, yes),
+      h('button.btn', { title: 'Esc', on: { click: () => closeDrop() } }, 'Not there'),
       mine && h('button.btn', { on: { click: () => select(target) } }, 'Select the stack there instead')));
 }
 

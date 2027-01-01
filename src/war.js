@@ -267,7 +267,7 @@ export class War {
           return json({ id: body.id, replies: await some(body.asks, ASKS_AT_ONCE, (one) => this.keeper.ask({ ...one, id: body.id })) });
         }
         this.room.seen(); // whoever answers is at the page: before the answer, which may pass the turn to someone who is not
-        const out = what === 'answer' ? await this.keeper.answer({ id: body.id, answer: body.answer, look: page }) : await this.keeper.back({});
+        const out = what === 'answer' ? await this.keeper.answer({ id: body.id, answer: body.answer, look: page }) : await this.keeper.back({ earlier: body.earlier === true });
         this.note(out.state);
         this.room.broadcast();
         await this.room.wakeBot();

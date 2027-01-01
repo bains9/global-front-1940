@@ -837,6 +837,80 @@ test('a phase that has only just begun, or another step\'s save, is not gone bac
   } finally { await bridge.stop(); await door.close(); }
 });
 
+// ---- going back into the phase before (Par, of the original, 2026-12-24: "if I accidentally click through the combat
+// phase... I cannot reverse"): the answer that ended a phase is taken back, while no die has been thrown since
+const laterMoves = (first, more = {}) => movesAt(first, { step: { round: 1, name: 'germansNonCombatMove', phase: 'move', player: 'Germans', first },
+  question: { kind: 'move', seat: 'Germans', last: null, phase: 'noncombat', made: [] }, ...more });
+
+test('a phase ended by mistake can be gone back into, from the save made before it was ended', async () => {
+  const door = await fakeDoor();
+  door.states = [movesAt(true), movesAt(false), laterMoves(true)];
+  const { bridge, work, json } = await bridgeOn(door, undefined, { ours });
+  try {
+    await json('POST', '/api/new', { seats: { Germans: 'person' }, people: { Germans: 'Anna' } });
+    assert.equal((await json('GET', '/api/game')).json.before, null, 'the turn has only begun');
+    await json('POST', '/api/answer', { id: 1, answer: { from: 'Germany', to: 'Poland', units: { infantry: 1 } }, as: 'Anna' });
+    assert.equal((await json('GET', '/api/game')).json.before, null, 'a move within the phase ends nothing');
+    const atTheEnd = kept(work); // the attack moves as they stood, before they were ended
+    await json('POST', '/api/answer', { id: 2, answer: { done: true }, as: 'Anna' });
+    const look = (await json('GET', '/api/game')).json;
+    assert.deepEqual(look.before, { step: 'germansCombatMove', round: 1, player: 'Germans' });
+    assert.equal(look.back, null, 'the new phase has only just begun: there is nothing in it to start again');
+    const newest = kept(work);
+    assert.equal((await json('POST', '/api/back', { as: 'Bo', earlier: true })).status, 403, 'it is Anna\'s turn');
+    door.states[2] = movesAt(false); // what a program started from that save shows: the attack moves again, as they stood
+    const back = await json('POST', '/api/back', { as: 'Anna', earlier: true });
+    assert.equal(back.status, 200);
+    const started = door.startBodies.at(-1);
+    assert.equal(started.save, atTheEnd.save, 'the engine is started from the save made before the phase was ended');
+    assert.deepEqual(started.after, { game: 'g1', count: newest.count, answered: 2, dice: 0 }, 'and told the counts to carry on from');
+    assert.ok(kept(work).count > newest.count, 'the next kept save is newer than any before');
+    const after = (await json('GET', '/api/game')).json;
+    assert.equal(after.state.step.name, 'germansCombatMove');
+    assert.equal(after.before, null, 'it is not offered twice');
+    assert.equal(fs.existsSync(path.join(work, 'pending.json')), false);
+  } finally { await bridge.stop(); await door.close(); }
+});
+
+test('the phase before is not gone back into past the dice, nor once something has been done in the new phase, nor in another power\'s turn', async () => {
+  const run = async (states, play) => {
+    const door = await fakeDoor();
+    door.states = states;
+    const { bridge, json } = await bridgeOn(door, undefined, { ours });
+    try { await json('POST', '/api/new', { seats: { Germans: 'person', Russians: 'person' } }); await play(json, door); } finally { await bridge.stop(); await door.close(); }
+  };
+  await run([movesAt(true), laterMoves(true, { dice: 2 })], async (json, door) => { // a battle was fought between the two
+    await json('POST', '/api/answer', { id: 1, answer: { done: true } });
+    assert.equal((await json('GET', '/api/game')).json.before, null);
+    const no = await json('POST', '/api/back', { earlier: true });
+    assert.equal(no.status, 409);
+    assert.equal(door.starts, 1, 'the engine was not touched');
+  });
+  await run([movesAt(true), laterMoves(true), laterMoves(false)], async (json, door) => {
+    await json('POST', '/api/answer', { id: 1, answer: { done: true } });
+    assert.ok((await json('GET', '/api/game')).json.before, 'offered while the new phase has only begun');
+    await json('POST', '/api/answer', { id: 2, answer: { from: 'Germany', to: 'Poland', units: { infantry: 1 } } });
+    assert.equal((await json('GET', '/api/game')).json.before, null, 'a move has been made in the new phase');
+    const no = await json('POST', '/api/back', { earlier: true });
+    assert.equal(no.status, 409);
+    assert.match(no.json.error, /start it again first/);
+    assert.equal(door.starts, 1);
+    // the new phase started again: it has only just begun once more, and the way back into the phase before is open again
+    door.states[2] = laterMoves(true);
+    assert.equal((await json('POST', '/api/back', {})).status, 200);
+    assert.deepEqual((await json('GET', '/api/game')).json.before, { step: 'germansCombatMove', round: 1, player: 'Germans' });
+  });
+  const russia = movesAt(true, { step: { round: 1, name: 'russiansCombatMove', phase: 'move', player: 'Russians', first: true }, question: { kind: 'move', seat: 'Russians', last: null, phase: 'combat', made: [] } });
+  await run([laterMoves(true), russia], async (json) => { // the answer ended the turn: the next phase is another power's
+    await json('POST', '/api/answer', { id: 1, answer: { done: true } });
+    assert.equal((await json('GET', '/api/game')).json.before, null);
+    assert.equal((await json('POST', '/api/back', { earlier: true })).status, 409);
+  });
+  await run([movesAt(true), movesAt(false)], async (json) => { // with no phase ended at all
+    assert.equal((await json('POST', '/api/back', { earlier: true })).status, 409);
+  });
+});
+
 test('if the engine will not go back, the game carries on from where it was', async () => {
   const door = await fakeDoor();
   door.states = [movesAt(true), movesAt(false), movesAt(false)];

@@ -55,7 +55,8 @@ export function netFor(loc, { fetcher = (...a) => fetch(...a), token = () => nul
       }
       return out;
     },
-    back: (me) => call('POST', `${base}/back`, room ? {} : { as: me }),
+    /** `earlier`: into the phase before, as it stood when it was ended, instead of to the start of the phase being played. */
+    back: (me, earlier = false) => call('POST', `${base}/back`, { ...(room ? {} : { as: me }), ...(earlier && { earlier: true }) }),
     // the bridge's alone: a seat given by name, a new game, carrying on
     seat: room ? bridgeOnly('Giving a seat') : (player, to) => call('POST', '/api/seat', { player, to }),
     begin: room ? bridgeOnly('Starting a game') : (path, body) => call('POST', path, body),

@@ -34,6 +34,14 @@ test('at the bridge the page calls the bridge\'s own addresses, and says who it 
   assert.ok(asked.every((a) => !('x-gf-token' in a.headers)), 'the browser\'s key is the site\'s business, not the bridge\'s');
 });
 
+test('going back into the phase before is the same call, told apart by one word', async () => {
+  const bridge = fetcher(), room = fetcher();
+  await netFor({ search: '?as=Anna' }, { fetcher: bridge.f, token: () => null }).back('Anna', true);
+  await netFor({ search: '?g=abc2345' }, { fetcher: room.f, token: () => 'k'.repeat(36) }).back('Anna', true);
+  assert.deepEqual([bridge.asked[0].path, bridge.asked[0].body], ['/api/back', { as: 'Anna', earlier: true }]);
+  assert.deepEqual([room.asked[0].path, room.asked[0].body], ['/api/games/abc2345/t/back', { earlier: true }]);
+});
+
 test('in a game\'s room the page calls that game, with the browser\'s key and no name', async () => {
   const { f, asked } = fetcher(), net = netFor({ search: '?g=abc2345' }, { fetcher: f, token: () => 'k'.repeat(36) });
   assert.equal(net.mode, 'room');

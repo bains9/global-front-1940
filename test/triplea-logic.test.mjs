@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1347,4 +1347,28 @@ test('the seat whose turn it is: a computer\'s, its own or kept for someone; and
 test('handing a seat to a computer is asked first, in the original\'s words', () => {
   assert.equal(handOverAsk(['United Kingdom', 'ANZAC'], 'Bob'), 'Let the computer play United Kingdom and ANZAC for Bob?\n\nIt plays this turn at once, and every turn after it until Bob takes over again. Its turns can\'t be undone.');
   assert.equal(handOverAsk(['Soviet Union'], null), 'Let the computer play Soviet Union?\n\nNobody holds this seat. The computer plays this turn at once, and every turn after it. Its turns can\'t be undone.');
+});
+
+// ---- going back into the phase before, and the undo key (the original's "Back to Combat" and U / Ctrl+Z, js/game.js)
+test('the way back into the phase before says which phase, and what going back does', () => {
+  assert.deepEqual(beforeWords('germansCombatMove'), { button: 'Back to the attack moves',
+    ask: 'Go back to your attack moves?\n\nThey stand as you left them: only ending them is undone. Nothing has been rolled since, so nothing is lost.', saying: 'Going back to the attack moves…' });
+  assert.equal(beforeWords('germansNonCombatMove').button, 'Back to the moves');
+  assert.equal(beforeWords('britishAirborneCombatMove').button, 'Back to the attack moves');
+  assert.deepEqual(beforeWords('japanesePurchase'), { button: 'Back to buying', ask: 'Go back to buying?\n\nWhat you bought is put back, and you buy again. Nothing has been rolled since, so nothing is lost.', saying: 'Going back to buying…' });
+  assert.equal(beforeWords('japanesePolitics').button, 'Back to war and peace');
+  assert.match(beforeWords('japanesePolitics').ask, /^Go back to war and peace\?\n\nYou are asked again/);
+  // a step that is none of these is not gone back into by name
+  assert.equal(beforeWords('germansBattle'), null);
+  assert.equal(beforeWords(undefined), null);
+});
+
+test('the undo key takes back the last thing done, or else goes back into the phase before', () => {
+  const made = [{ n: 1, canUndo: true }, { n: 2, canUndo: true }];
+  assert.deepEqual(undoKey({ mine: true, made, before: { step: 'germansPurchase' } }), { undo: made[1] }, 'the newest first');
+  assert.deepEqual(undoKey({ mine: true, made: [{ n: 1, canUndo: true }, { n: 2, canUndo: false }], before: null }), null, 'a move a later one depends on is not taken back by the key');
+  assert.deepEqual(undoKey({ mine: true, made: [], before: { step: 'germansCombatMove' } }), { before: 'germansCombatMove' }, 'with nothing done in this phase, the phase before');
+  assert.equal(undoKey({ mine: true, made: [], before: null }), null);
+  assert.equal(undoKey({ mine: false, made, before: { step: 'germansCombatMove' } }), null, 'only on one\'s own question');
+  assert.equal(undoKey({ mine: true, made: undefined, before: null }), null);
 });

@@ -453,6 +453,31 @@ export function turnOf(state, players) {
   return turn < 0 ? null : { round: state.step.round, turn, order: players, winner: state.over ? true : null };
 }
 /**
+ * Going back into the phase before (the keeper's `before`; the original's "Back to Combat"): what its button says, what
+ * is asked first, and what is said while it happens. Null for a step that is none of a turn's phases.
+ * @param step  the engine's name for the step gone back into, such as "germansCombatMove"
+ */
+export function beforeWords(step) {
+  const name = String(step ?? '');
+  const to = /Purchase$/.test(name) ? ['buying', 'What you bought is put back, and you buy again.']
+    : /Politics$/.test(name) ? ['war and peace', 'You are asked again whether to declare war.']
+      : /NonCombatMove$/.test(name) ? ['the moves', 'They stand as you left them: only ending them is undone.', 'your moves']
+        : /CombatMove$/.test(name) ? ['the attack moves', 'They stand as you left them: only ending them is undone.', 'your attack moves'] : null;
+  return to && { button: `Back to ${to[0]}`, ask: `Go back to ${to[2] ?? to[0]}?\n\n${to[1]} Nothing has been rolled since, so nothing is lost.`, saying: `Going back to ${to[0]}…` };
+}
+/**
+ * What the undo key does (the original's U and Ctrl+Z): on one's own question it takes back the newest thing done in
+ * this phase, if that can be taken back; with nothing done in it, it goes back into the phase before, where that is
+ * open. { undo: the made entry } | { before: step } | null.
+ */
+export function undoKey({ mine, made, before }) {
+  if (!mine) return null;
+  const last = made?.at(-1);
+  if (last) return last.canUndo ? { undo: last } : null;
+  return before ? { before: before.step } : null;
+}
+
+/**
  * What the panel says of seats while a game is played (the original's keptCard and waitingCard, js/game.js):
  * { kept, waiting }.
  *  - `kept`: the powers a computer is keeping for this person, in the order they play: they are taken back together;
