@@ -131,7 +131,11 @@ const uniq = (xs) => [...new Set(xs)];
  *  - `at`, `end`: where its record begins and where the next turn's does;
  *  - `sent`: the moves of its attack steps, `later`: its other moves, each { from, to, via, units };
  *  - `fights`: where a battle or a raid was fought; `took`: land that changed hands, [{ place, by, from }];
- *  - `own`: units it lost, `dead`: units of others that were lost; `placed`: [{ place, kind, n }].
+ *  - `own`: units it lost, `dead`: units of others that were lost; `placed`: [{ place, kind, n }];
+ *  - for the recap card: `results`: how each battle came out, [{ place, result: 'attacker' | 'defender' | 'retreat' | null }]
+ *    (an attacker that pulled back retreated, whoever is then named the winner); `losses`: { owner: { kind: n } }, a plane
+ *    shot down by AA guns or left with nowhere to land among them; `raids`: [{ place, damage }]; `wars`: on whom it
+ *    declared war; `bought`: { kind: n }; `collected` and `bonus`: PUs from its land and from its bonuses.
  * A turn still being played is not told, and neither is one that began before `from`: it is never told in part. A turn
  * is over when the record has a later step, when the game is (`over`), or when the engine's own step (`now`: { round,
  * player }) is another power's or another round's: the next power may have written nothing yet (a person who has not
@@ -151,15 +155,29 @@ export function turnsPlayed(moved, logSteps, lines, base, from, { key = (player)
     const gone = !!now && (now.round !== first.round || !now.player || key(now.player) !== who); // the engine has left this turn behind
     const done = j < steps.length || over || gone, stop = steps[j]?.at ?? end;
     if (done && first.at >= from && first.at >= base) {
-      const t = { round: first.round, player: first.player, players: uniq(steps.slice(i, j).map((s) => s.player)), at: first.at, end: stop, sent: [], later: [], fights: [], took: [], dead: 0, own: 0, placed: [] };
+      const t = { round: first.round, player: first.player, players: uniq(steps.slice(i, j).map((s) => s.player)), at: first.at, end: stop, sent: [], later: [], fights: [], took: [], dead: 0, own: 0, placed: [],
+        results: [], losses: {}, raids: [], wars: [], bought: {}, collected: 0, bonus: 0 };
+      const lose = (owner, kind, n) => { (t.losses[owner] ??= {})[kind] = (t.losses[owner][kind] ?? 0) + n; if (key(owner) === who) t.own += n; else t.dead += n; };
+      let fight = null; // the battle whose lines are being read
       for (let k = i; k < j; k++) {
         const s = steps[k], till = steps[k + 1]?.at ?? end, into = kindOfStep(s.step) === 'combat' ? t.sent : t.later;
         for (const m of moved ?? []) if (m.at >= s.at && m.at < till) into.push({ from: m.from, to: m.to, via: m.via ?? [], units: m.units ?? {} });
         for (const line of lines.slice(Math.max(s.at - base, 0), Math.max(till - base, 0))) {
           let m;
-          if ((m = line.match(/^Battle in (.+)$/) ?? line.match(/^Strategic bombing raid in (.+)$/))) { if (!t.fights.includes(m[1])) t.fights.push(m[1]); }
-          else if ((m = landTaken(line))) t.took.push({ place: m[2], by: m[1], from: m[3] });
-          else if (/ lost in /.test(line)) { for (const u of line.matchAll(LOST)) { if (key(u[3]) === who) t.own += Number(u[1]); else t.dead += Number(u[1]); } }
+          if ((m = line.match(/^Battle in (.+)$/) ?? line.match(/^Strategic bombing raid in (.+)$/))) {
+            if (!t.fights.includes(m[1])) t.fights.push(m[1]);
+            fight = line.startsWith('Battle') ? { place: m[1], result: null } : null;
+            if (fight) t.results.push(fight);
+          } else if ((m = landTaken(line))) t.took.push({ place: m[2], by: m[1], from: m[3] });
+          else if (/ lost in | killed by AA in /.test(line)) { for (const u of line.matchAll(LOST)) lose(u[3], unitKind(u[2]), Number(u[1])); }
+          else if ((m = line.match(/^\s*(.+) could not land in .+ and (?:was|were) removed\s*$/))) { for (const u of unitsIn(m[1])) lose(first.player, u.kind, u.n); }
+          else if (/ owned by the \w+ retreated( to .+)?\s*$/.test(line)) { if (fight && [...line.matchAll(LOST)].some((u) => key(u[3]) === who)) fight.result = 'retreat'; }
+          else if ((m = line.match(/^\s+(\w+) win\s*$/))) { if (fight && fight.result === null) fight.result = key(m[1]) === who ? 'attacker' : 'defender'; }
+          else if ((m = line.match(/^\s*Bombing raid in (.+?) causes (\d+) damage total/))) t.raids.push({ place: m[1], damage: Number(m[2]) });
+          else if (/takes Political Action|succeeds on action/.test(line) && (m = line.match(/To War With (\w+)/))) { if (!t.wars.includes(m[1])) t.wars.push(m[1]); }
+          else if ((m = line.match(/^(\w+) buy (.*?); Remaining resources/))) { if (m[2] !== 'nothing') for (const u of unitsIn(m[2])) t.bought[u.kind] = (t.bought[u.kind] ?? 0) + u.n; }
+          else if ((m = line.match(/^(\w+) collect (\d+) PUs?/))) t.collected += Number(m[2]);
+          else if ((m = line.match(/: (\w+) met a national objective for an additional (\d+) /))) t.bonus += Number(m[2]);
           else if ((m = line.match(PLACED))) for (const u of unitsIn(m[1])) t.placed.push({ place: m[2], kind: u.kind, n: u.n });
         }
       }
@@ -168,6 +186,82 @@ export function turnsPlayed(moved, logSteps, lines, base, from, { key = (player)
     i = j;
   }
   return out;
+}
+
+/**
+ * The turns since this person last played, and whether they have played at all (`opening`: they have not, and are told
+ * the war so far). For someone only watching (`mine` empty): the turns of the last round that has any.
+ * @param turns  finished turns in order (turnsPlayed);  @param mine  the engine's players this person holds
+ */
+export function sinceLast(turns, mine) {
+  if (!mine.length) { const round = turns.at(-1)?.round; return { turns: turns.filter((t) => t.round === round), opening: false }; }
+  const last = turns.findLastIndex((t) => t.players.some((player) => mine.includes(player)));
+  return { turns: turns.slice(last + 1), opening: last < 0 };
+}
+
+/**
+ * The turns this person has not seen yet: those that reach past `seenAt`, the index in the record up to which they have
+ * looked. Their own turn that runs on from there is theirs and is left out; a later turn of their seat, which a computer
+ * played while they were away, is told like anybody else's. A turn is told whole, never in part. With nothing seen yet
+ * (`seenAt` 0) it is as from their last turn (sinceLast).
+ */
+export function sinceSeen(turns, mine, seenAt) {
+  if (!seenAt) return sinceLast(turns, mine);
+  const after = turns.filter((t) => t.end > seenAt);
+  let own = 0;
+  while (own < after.length && after[own].at < seenAt && after[own].players.some((player) => mine.includes(player))) own++;
+  return { turns: after.slice(own), opening: false };
+}
+
+/**
+ * The recap card over the map (the original's js/recap.js `recap` and `rowsOf`), from finished turns in the engine's
+ * names: { turns: [{ player, players, round, rows }], you }.
+ *  rows, in the original's order, only those with something in them:
+ *    { label: 'War on', whom }                          on whom it declared war
+ *    { label: 'Took', places, gone? }                   land its own players took; `gone`: lost again to the other side by the end
+ *    { label: 'Freed', places, to, gone? }              land it took for another power
+ *    { label: 'Won in' | 'Beaten in' | 'Retreated from' | 'Undecided in', places }   a battle that ended with the land taken is told by the land
+ *    { label: 'Bombed', places, damage: { place: n } }
+ *    { label: 'Lost', units } and { label: 'Destroyed', units }   its own units, and the other side's, { kind: n }
+ *    { label: 'Bought', units } and { label: 'Collected', pus, bonus? }   (what the original's card does not tell)
+ *  you: what it cost and brought this person, { land, gained, units }: land that began theirs and ended with the other
+ *    side, land that began another's and ended theirs (a place lost and won back is neither), and their units lost;
+ *    null for someone only watching.
+ * @param side  (player) => 'axis' | 'allies' | null
+ */
+export function recapCardOf(turns, { mine, side }) {
+  const now = new Map(turns.flatMap((t) => t.took).map((x) => [x.place, x.by])); // who has each place by the end
+  const sum = (into, units) => { for (const [kind, n] of Object.entries(units ?? {})) into[kind] = (into[kind] ?? 0) + n; return into; };
+  const RESULTS = [['attacker', 'Won in'], ['defender', 'Beaten in'], ['retreat', 'Retreated from'], [null, 'Undecided in']];
+  const told = turns.map((t) => {
+    const rows = [], took = (label, list, to) => {
+      if (!list.length) return;
+      const places = list.map((x) => x.place), gone = list.filter((x) => side(now.get(x.place)) !== side(x.by)).map((x) => x.place);
+      rows.push({ label, places, ...(to && { to }), ...(gone.length && { gone }) });
+    };
+    if (t.wars.length) rows.push({ label: 'War on', whom: t.wars });
+    took('Took', t.took.filter((x) => t.players.includes(x.by)));
+    for (const to of uniq(t.took.filter((x) => !t.players.includes(x.by)).map((x) => x.by))) took('Freed', t.took.filter((x) => x.by === to), to);
+    const fights = t.results.filter((f) => !t.took.some((x) => x.place === f.place));
+    for (const [result, label] of RESULTS) { const places = fights.filter((f) => f.result === result).map((f) => f.place); if (places.length) rows.push({ label, places }); }
+    if (t.raids.length) rows.push({ label: 'Bombed', places: t.raids.map((r) => r.place), damage: Object.fromEntries(t.raids.map((r) => [r.place, r.damage])) });
+    const lost = {}, destroyed = {};
+    for (const [owner, units] of Object.entries(t.losses)) { if (t.players.includes(owner)) sum(lost, units); else if (side(owner) !== side(t.player)) sum(destroyed, units); }
+    if (Object.keys(lost).length) rows.push({ label: 'Lost', units: lost });
+    if (Object.keys(destroyed).length) rows.push({ label: 'Destroyed', units: destroyed });
+    if (Object.keys(t.bought).length) rows.push({ label: 'Bought', units: t.bought });
+    if (t.collected || t.bonus) rows.push({ label: 'Collected', pus: t.collected, ...(t.bonus && { bonus: t.bonus }) });
+    return { player: t.player, players: t.players, round: t.round, rows };
+  });
+  let you = null;
+  if (mine.length) {
+    const held = new Map(); // place → who had it first, and who has it now
+    for (const x of turns.flatMap((t) => t.took)) held.set(x.place, { from: held.has(x.place) ? held.get(x.place).from : x.from, to: x.by });
+    const places = (test) => [...held].filter(([, x]) => test(x)).map(([place]) => place), units = {};
+    for (const t of turns) for (const [owner, lost] of Object.entries(t.losses)) if (mine.includes(owner)) sum(units, lost);
+    you = { land: places(({ from, to }) => mine.includes(from) && side(to) !== side(from)), gained: places(({ from, to }) => !mine.includes(from) && mine.includes(to)), units };
+  }
+  return { turns: told, you };
 }
 
 /** "France, Egypt and 2 more places" */

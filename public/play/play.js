@@ -17,7 +17,7 @@ import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
   roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk } from './logic.mjs';
-import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine } from './story.mjs';
+import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
 import { createPlan } from './plan.js';
@@ -425,6 +425,7 @@ function take(state) {
   if (key !== seenKey) { seenKey = key; seenAt = Number(kept1(longStore, key)) || 0; card = null; stopPlay(); }
   if (seenAt > (state.logNext ?? 0)) seenAt = 0; // the record is shorter than what was seen: a phase was started again, or it is another game under an old name
   const q = state.question;
+  if (q?.kind === 'purchase') for (const o of q.options ?? []) if (typeof o.cost === 'number') unitCost[o.unit] = o.cost; // prices, for the recap card
   // a game that has ended: what happened since this person last looked is told once, as after any turn
   if (state.over && !endTold && rec.lines.length >= (state.logNext ?? 0)) { endTold = true; openCard(); }
   if (!state.over) endTold = false;
@@ -799,14 +800,69 @@ const logWords = { ...cardWords, name: powerName };
 function openCard() {
   if (seenAt >= rec.lines.length) { card = null; return; }
   // from where this person last looked: what others did, and what was done with their own seats while they were away
-  const recap = recapOf(rec.lines.slice(seenAt), rec.steps, seenAt, myPlayers(), { fromSeen: seenAt > 0 });
-  card = recap.empty ? null : { from: recap.since, opening: recap.opening, powers: words(recap, cardWords) };
+  card = recapNow(seenAt);
   if (card) lastCard = card; else markSeen();
 }
-/** What has happened since this person's own last step, as a card: for the menu, whenever it is asked for. Null with nothing to tell. */
-function sinceMine() {
-  const recap = recapOf(rec.lines, rec.steps, 0, myPlayers());
-  return recap.empty ? null : { from: recap.since, opening: recap.opening, powers: words(recap, cardWords) };
+/**
+ * The recap card's telling (story.mjs recapCardOf: the original's rows): the turns this person has not seen (`seen`: how
+ * far into the record they have looked), or with `seen` null the turns since their own last. { turns, you, opening, from },
+ * or null with nothing to tell. Only our nine powers' turns are told.
+ */
+function recapNow(seen) {
+  const all = turnsPlayed(rec.moved, rec.steps, rec.lines, 0, 0, { key: (player) => powerOf(player) ?? player, over: !!raw?.over, now: raw?.step }).filter((t) => powerOf(t.player));
+  const mine = myPlayers(), { turns, opening } = seen === null ? sinceLast(all, mine) : sinceSeen(all, mine, seen);
+  const told = recapCardOf(turns, { mine, side: sideOfPlayer });
+  return told.turns.some((t) => t.rows.length) ? { ...told, opening, from: turns[0].at } : null;
+}
+/** What has happened since this person's own last turn, as a card: for the menu, whenever it is asked for. Null with nothing to tell. */
+const sinceMine = () => recapNow(null);
+
+// The recap card over the map (the original's js/recap.js recapCard, and its look): what it cost and brought this person,
+// then each power's turn as rows. A place in it can be clicked, which brings it to the middle of the map and opens its
+// card, and lights up on the map while it is pointed at.
+const recapBox = h('div.recap', { hidden: true });
+document.getElementById('host').append(recapBox);
+let recapDrawn = null; // what the card on screen was drawn from: it is left be while that stands (someone may be reading further down)
+const unitCost = {};   // what each kind of unit costs, as this person's own buying questions have told it
+const WHOM = { Allies: 'the Allies', Axis: 'the Axis', TrueNeutrals: 'the strict neutrals', Russians: 'Russia' };
+function closeRecap() { card = null; markSeen(); board.point?.(null); render(); }
+function recapCard(c) {
+  const goTo = (id) => { board.centerOn(id, Math.max(board.cam.k, board.minK() * 2)); looked = id; render(); };
+  const place = (name, note, more) => {
+    const id = ourZone(name, names);
+    return h('span.stop', id ? h('button.place', { type: 'button', on: { click: () => goTo(id), pointerenter: () => board.point?.(id), pointerleave: () => board.point?.(null), focus: () => board.point?.(id), blur: () => board.point?.(null) } }, placeName(name)) : placeName(name), note, more ? ',' : null);
+  };
+  const places = (list, note = () => null) => list.flatMap((name, i) => [place(name, note(name), i < list.length - 1), ' ']);
+  const row = (label, ...what) => [h('dt', label), h('dd', ...what)];
+  const unitsText = (units) => Object.entries(units).map(([kind, n]) => `${n}\u00a0${many(pieceName(kind), n)}`).join(', ');
+  // what units cost to buy: the engine's own prices where this person has been told them, else our rules'; unknown for any kind, nothing is said
+  const worth = (units) => Object.entries(units).reduce((sum, [kind, n]) => { const each = unitCost[kind] ?? R.units[UNIT[kind]]?.cost; return sum === null || each == null ? null : sum + n * each; }, 0);
+  const cost = (units) => { const pus = worth(units); return `${unitsText(units)}${pus === null ? '' : ` (${pus}\u00a0PUs)`}`; };
+  const andList = (items) => (items.length > 1 ? `${items.slice(0, -1).join(', ')} and ${items.at(-1)}` : items[0]);
+  const told = (x) => (x.whom ? row(x.label, andList(x.whom.map((w) => WHOM[w] ?? powerName(w))))
+    : x.units ? row(x.label, x.label === 'Bought' ? unitsText(x.units) : cost(x.units))
+      : x.pus !== undefined ? row(x.label, `${x.pus}\u00a0PUs${x.bonus ? `, and ${x.bonus} more in bonuses` : ''}`)
+        : row(x.label, places(x.places, x.damage ? (name) => (x.damage[name] ? ` (${x.damage[name]} damage)` : ' (no damage)') : (name) => (x.gone?.includes(name) ? h('span.gone', ' (lost again)') : null)), x.to ? `for ${powerName(x.to)}` : null));
+  const you = c.you && [c.you.land.length ? row('Lost', places(c.you.land)) : null, c.you.gained.length ? row('Gained', places(c.you.gained)) : null,
+    Object.keys(c.you.units).length ? row('Units lost', cost(c.you.units)) : null].filter(Boolean);
+  const title = raw?.over ? 'How it ended' : c.opening ? 'The war so far' : c.you ? 'Since your last turn' : 'The last round';
+  const rounds = new Set(c.turns.map((t) => t.round)).size > 1, from = c.from;
+  return h('section.recap-card', { role: 'region', 'aria-label': title },
+    h('header', h('h3', title), h('button.btn.ghost.x', { type: 'button', 'aria-label': 'Close', on: { click: closeRecap } }, '×')),
+    h('div.recap-body',
+      you ? h('div.recap-you', h('b', 'You'), you.length ? h('dl', you) : h('p', 'You lost no land and no units.')) : null,
+      c.turns.filter((t) => t.rows.length).map((t) => h('div.recap-turn', h('div.who', emblem(powerOf(t.player)), h('b', `${powerName(t.player)}${rounds ? ` · round ${t.round}` : ''}`)), h('dl', t.rows.map(told)))),
+      h('div.play-actions', h('button.btn', { on: { click: () => { closeRecap(); startPlay(from); } } }, 'Show me on the map'))));
+}
+/** Draws the card, or puts it away: it stands while this person's own question is open (or the game has ended), and makes way for a turn being shown, a playback or a battle. */
+function renderRecap() {
+  const show = !!card && !play && !watching.showing && !fight.on && running && !!raw && (mineNow() || !!raw.over);
+  recapBox.hidden = !show;
+  const drawn = show ? `${card.from}|${card.turns.length}|${card.turns.at(-1)?.rows.length}|${!!raw.over}|${myPlayers()}` : null;
+  if (drawn === recapDrawn) return;
+  recapDrawn = drawn;
+  clear(recapBox);
+  if (show) recapBox.append(recapCard(card));
 }
 /** A scene of the record, as what the board draws: moves as arrows, and the places fought over. */
 function drawScene(scene) {
@@ -1042,7 +1098,7 @@ function render() {
   // Built first, then put on the page: a part that throws leaves the old panel standing and says so, never a blank one.
   let parts;
   // (in a game that has ended the place clicked is told right under the result: the map is there to be looked over)
-  try { parts = watched ? watchPanel() : [head(), note(), keptCard(), playBar(), raw?.over ? placeBox() : null, cardBox(), ...body(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), odd()].filter(Boolean); }
+  try { parts = watched ? watchPanel() : [head(), note(), keptCard(), playBar(), raw?.over ? placeBox() : null, ...body(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), odd()].filter(Boolean); }
   catch (e) { console.error(e); parts = [h('div.note.bad', { role: 'alert' }, 'This panel could not be drawn. The game is unharmed; it is tried again at the next look.')]; drawn = null; }
   // The whole panel is made anew, so what had the focus is found again: the same kind of control with the same words.
   const mark = (el) => `${el.tagName}|${el.id || el.getAttribute('aria-label') || el.textContent.slice(0, 60)}`;
@@ -1053,6 +1109,7 @@ function render() {
   drawLog();
   try { fight.render(); } catch (e) { console.error(e); } // a scene that cannot be drawn leaves the panel, which asks the same question
   try { plan.render(); } catch (e) { console.error(e); } // nor does a card that cannot be drawn stop the moves
+  try { renderRecap(); } catch (e) { console.error(e); } // the recap card over the map
   try { renderDrop(); } catch (e) { console.error(e); }  // nor the box where units were dropped: the panel asks the same
   try { renderPut(); } catch (e) { console.error(e); }   // nor the box at a place where units are put
 }
@@ -1126,17 +1183,6 @@ function playBar() {
       h('button.btn.primary', { on: { click: nextScene } }, play.i + 1 >= play.scenes.length ? 'Done' : 'Next'),
       !still && h('button.btn', { 'aria-pressed': String(play.paused), on: { click: () => { play.paused = !play.paused; showScene(); } } }, play.paused ? 'Play' : 'Pause'),
       h('button.btn.ghost', { on: { click: () => { stopPlay(); render(); } } }, 'Skip')));
-}
-
-/** "Since your last turn": what the record says happened, power by power. */
-function cardBox() {
-  if (!card || play || !(mineNow() || raw?.over)) return null;
-  return h('section.play-card', { 'aria-label': raw?.over ? 'How it ended' : 'Since your last turn' },
-    h('h3', raw?.over ? 'How it ended' : card.opening ? 'The war so far' : 'Since your last turn'),
-    card.powers.map((p) => h('div.play-card-power', h('h4', p.title), h('ul', p.lines.map((line) => h('li', line))))),
-    h('div.play-actions',
-      h('button.btn.primary', { on: { click: () => startPlay(card.from) } }, 'Show me on the map'),
-      h('button.btn', { on: { click: () => { card = null; markSeen(); render(); } } }, 'Close')));
 }
 
 function body() {

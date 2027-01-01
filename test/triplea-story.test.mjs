@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { turnsOf, recapOf, scenesOf, words, kindOfStep, unitKind, turnsPlayed, watchOf, sayLine } from '../public/play/story.mjs';
+import { turnsOf, recapOf, scenesOf, words, kindOfStep, unitKind, turnsPlayed, watchOf, sayLine, sinceLast, recapCardOf, sinceSeen } from '../public/play/story.mjs';
 
 const record = JSON.parse(readFileSync(new URL('./fixtures/triplea-record.json', import.meta.url), 'utf8'));
 const { log, logSteps, moved } = record;
@@ -463,4 +463,113 @@ test('every line of the real record is either left out or said without the engin
   assert.ok(shown.length > 700 && shown.length < log.length, `${shown.length} of ${log.length} lines are shown`);
   for (const x of shown) assert.doesNotMatch(x.text, /Optional\[|owned by the|Remaining resources|roll dice for|attachment|Attachment|^\s|  /, x.text);
   for (const x of shown) assert.ok(['', 'bat', 'cap', 'loss', 'money'].includes(x.kind), x.kind);
+});
+
+// ---- the recap card over the map (the original's js/recap.js): each turn since this person's last as rows, and what it cost them
+const SIDES = { Germans: 'axis', Japanese: 'axis', Italians: 'axis', Russians: 'allies', Americans: 'allies', Chinese: 'allies', British: 'allies', UK_Pacific: 'allies', ANZAC: 'allies', French: 'allies' };
+const sideOfP = (player) => SIDES[player] ?? null;
+const ROUND1 = 526; // where Germany's second turn begins: before it, the record is the first round
+const round1 = turnsPlayed(record.moved, record.logSteps.filter((x) => x.at < ROUND1), record.log.slice(0, ROUND1), 0, 0, { ...oneBritain, now: { round: 2, player: 'Germans' } });
+
+test('a finished turn also tells how each battle came out, who lost what, what was bought and what was collected', () => {
+  const japan = round1.find((t) => t.player === 'Japanese');
+  assert.deepEqual(japan.results, [{ place: 'Hunan', result: 'defender' }, { place: 'Yunnan', result: 'attacker' }]);
+  assert.deepEqual(japan.losses, { Japanese: { infantry: 6, artillery: 1, fighter: 1 }, Chinese: { infantry: 6 } });
+  assert.deepEqual(japan.bought, { armour: 1, infantry: 1, transport: 2 });
+  assert.deepEqual([japan.collected, japan.bonus], [29, 10]);
+  assert.deepEqual([japan.own, japan.dead], [8, 6], 'the counts are the same losses, added up');
+  const italy = round1.find((t) => t.player === 'Italians');
+  assert.deepEqual(italy.results, [{ place: '93 Sea Zone', result: 'defender' }, { place: 'Anglo Egyptian Sudan', result: 'retreat' }, { place: 'Southern France', result: 'attacker' }, { place: 'Tunisia', result: 'attacker' }],
+    'an attacker that pulled back retreated, whoever the engine then names the winner');
+  const uk = round1.find((t) => t.player === 'British');
+  assert.deepEqual(uk.bought, { artillery: 2, infantry: 3, transport: 3, armour: 1 }, 'Britain\'s two purses are one turn');
+  assert.deepEqual([uk.collected, uk.bonus], [52, 6]);
+  assert.deepEqual(uk.losses, { British: { fighter: 1, infantry: 1 }, Italians: { destroyer: 1, transport: 1 }, Germans: { infantry: 1 } });
+  const germany = round1.find((t) => t.player === 'Germans');
+  assert.deepEqual(germany.losses.Germans, { submarine: 4, infantry: 6, mech_infantry: 4 }, 'kinds are counted in the singular, however the record words them');
+  // wars and raids, from lines of their own
+  const steps = [{ at: 0, round: 3, player: 'Japanese', step: 'japanesePolitics' }, { at: 3, round: 3, player: 'Japanese', step: 'japaneseBattle' }, { at: 8, round: 3, player: 'Americans', step: 'americansPurchase' }];
+  const [turn] = turnsPlayed([], steps, ['Japanese takes Political Action: Political Action Japanese To War With Allies', '  Japanese succeeds on action: Political Action Japanese To War With Allies: Changing Relationship for Japanese and Americans from Neutrality to War',
+    '  Japanese succeeds on action: Political Action Japanese To War With Allies: Changing Relationship for Japanese and British from Neutrality to War',
+    'Strategic bombing raid in India', '  UK_Pacific roll AA dice in India : 1', '  1 bomber owned by the Japanese killed by AA in India', '  Bombing raid in India causes 5 damage total.  Damaged units is as follows: factory_major = 5',
+    '  2 fighters could not land in 37 Sea Zone and were removed', 'Americans buy nothing; Remaining resources: 52 PUs; '], 0, 0);
+  assert.deepEqual(turn.wars, ['Allies']);
+  assert.deepEqual(turn.raids, [{ place: 'India', damage: 5 }]);
+  assert.deepEqual(turn.losses, { Japanese: { bomber: 1, fighter: 2 } }, 'a plane shot down by AA guns, and planes with nowhere to land, are its own losses');
+  assert.equal(turn.own, 3);
+});
+
+test('the turns since this person last played; for someone only watching, the last round', () => {
+  const since = sinceLast(round1, ['Germans']);
+  assert.deepEqual(since.turns.map((t) => t.player), ['Russians', 'Japanese', 'Americans', 'Chinese', 'British', 'Italians', 'ANZAC', 'French', 'Pirates']);
+  assert.equal(since.opening, false);
+  // one who has not played yet is told the war so far
+  const fresh = sinceLast(round1.slice(0, 2), ['Japanese']);
+  assert.deepEqual([fresh.turns.map((t) => t.player), fresh.opening], [['Germans', 'Russians'], true]);
+  // nobody has played since: nothing
+  assert.deepEqual(sinceLast(round1.slice(0, 1), ['Germans']).turns, []);
+  // a watcher: the last round that has turns
+  const all = turnsPlayed(record.moved, record.logSteps, record.log, 0, 0, oneBritain);
+  const watching = sinceLast(all, []);
+  assert.ok(watching.turns.length > 0 && watching.turns.every((t) => t.round === 2));
+  assert.equal(watching.opening, false);
+});
+
+test('the recap card: each turn as rows in the original\'s order, land lost again marked, and what it cost this person', () => {
+  const card = recapCardOf(sinceLast(round1, ['Germans']).turns, { mine: ['Germans'], side: sideOfP });
+  const japan = card.turns.find((t) => t.player === 'Japanese');
+  assert.deepEqual(japan.rows, [
+    { label: 'Took', places: ['Anhwe', 'Chahar', 'Yunnan'], gone: ['Chahar', 'Yunnan'] },
+    { label: 'Beaten in', places: ['Hunan'] },
+    { label: 'Lost', units: { infantry: 6, artillery: 1, fighter: 1 } },
+    { label: 'Destroyed', units: { infantry: 6 } },
+    { label: 'Bought', units: { armour: 1, infantry: 1, transport: 2 } },
+    { label: 'Collected', pus: 29, bonus: 10 }]);
+  const italy = card.turns.find((t) => t.player === 'Italians');
+  assert.deepEqual(italy.rows.slice(0, 3), [
+    { label: 'Took', places: ['Alexandria', 'British Somaliland', 'Southern France', 'Tunisia', 'Bulgaria'] },
+    { label: 'Beaten in', places: ['93 Sea Zone'] },
+    { label: 'Retreated from', places: ['Anglo Egyptian Sudan'] }], 'a battle that ended with the land taken is told by the land');
+  const uk = card.turns.find((t) => t.player === 'British');
+  assert.deepEqual(uk.rows[0], { label: 'Took', places: ['Holland Belgium', 'Sumatra', 'Suriname', 'Eastern Persia', 'Eire'] }, 'Britain\'s two players take for one power');
+  assert.deepEqual(uk.rows[1], { label: 'Won in', places: ['96 Sea Zone'] });
+  // this person: land that was theirs and ended with the other side, and their own units lost while they waited
+  assert.deepEqual(card.you, { land: ['Holland Belgium'], gained: [], units: { infantry: 1 } });
+  // a watcher is told of nobody's losses as their own
+  assert.equal(recapCardOf(sinceLast(round1, []).turns, { mine: [], side: sideOfP }).you, null);
+  // a war declared, a raid, and land freed for an ally
+  const made = recapCardOf([{ round: 3, player: 'Americans', players: ['Americans'], took: [{ place: 'France', by: 'French', from: 'Germans' }], results: [{ place: 'France', result: 'attacker' }], raids: [{ place: 'Germany', damage: 7 }, { place: 'Western Germany', damage: 0 }],
+    wars: ['Axis'], losses: {}, bought: {}, collected: 0, bonus: 0 }], { mine: ['Germans'], side: sideOfP });
+  assert.deepEqual(made.turns[0].rows, [{ label: 'War on', whom: ['Axis'] }, { label: 'Freed', places: ['France'], to: 'French' }, { label: 'Bombed', places: ['Germany', 'Western Germany'], damage: { Germany: 7, 'Western Germany': 0 } }]);
+  assert.deepEqual(made.you, { land: ['France'], gained: [], units: {} });
+});
+
+test('land lost and won back while this person waited is neither lost nor gained', () => {
+  const t = (player, took) => ({ round: 1, player, players: [player], took, results: [], raids: [], wars: [], losses: {}, bought: {}, collected: 0, bonus: 0 });
+  const card = recapCardOf([t('British', [{ place: 'Holland Belgium', by: 'British', from: 'Germans' }]), t('Italians', [{ place: 'Holland Belgium', by: 'Germans', from: 'British' }, { place: 'Egypt', by: 'Italians', from: 'British' }])], { mine: ['Germans'], side: sideOfP });
+  assert.deepEqual(card.you, { land: [], gained: [], units: {} }, 'only where a place began and ended counts');
+  assert.deepEqual(card.turns[0].rows[0], { label: 'Took', places: ['Holland Belgium'], gone: ['Holland Belgium'] });
+  assert.deepEqual(card.turns[1].rows[0], { label: 'Took', places: ['Egypt'] });
+  assert.deepEqual(card.turns[1].rows[1], { label: 'Freed', places: ['Holland Belgium'], to: 'Germans' });
+  const mine = recapCardOf([t('Italians', [{ place: 'Egypt', by: 'Germans', from: 'British' }])], { mine: ['Germans'], side: sideOfP });
+  assert.deepEqual(mine.you.gained, ['Egypt']);
+});
+
+test('what this person has not seen yet: the turns after where they last looked, their own steps that run on from there left out', () => {
+  const players = (x) => x.turns.map((t) => t.player);
+  // they last looked in the middle of their own turn (Germany's, 26-131): the rest of that turn is theirs, what follows is told
+  assert.deepEqual(players(sinceSeen(round1, ['Germans'], 100)), ['Russians', 'Japanese', 'Americans', 'Chinese', 'British', 'Italians', 'ANZAC', 'French', 'Pirates']);
+  // they last looked during Japan's turn: Japan's is told whole (it is never told in part), and the rest
+  assert.deepEqual(players(sinceSeen(round1, ['Germans'], 200)).slice(0, 2), ['Japanese', 'Americans']);
+  // a computer played their seat while they were away: that turn is told like anybody else's
+  const all = turnsPlayed(record.moved, record.logSteps, record.log, 0, 0, oneBritain);
+  const away = sinceSeen(all, ['Germans'], 280); // inside the Americans' first turn (274-299)
+  assert.ok(players(away).includes('Germans'), 'Germany\'s second turn, which they did not play');
+  assert.equal(players(away)[0], 'Americans');
+  assert.equal(away.opening, false);
+  // one who has seen nothing is told as from their last turn, or the war so far
+  assert.deepEqual(sinceSeen(round1, ['Germans'], 0), sinceLast(round1, ['Germans']));
+  assert.equal(sinceSeen(round1.slice(0, 2), ['Japanese'], 0).opening, true);
+  // everything seen: nothing
+  assert.deepEqual(sinceSeen(round1, ['Germans'], ROUND1).turns, []);
 });
