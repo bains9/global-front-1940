@@ -142,3 +142,10 @@ details.play-income > .section { gap: 4px; }
 /* A computer's turn is on the map (play.js, the computers' turns shown as they happen; the caption is the original's
    .follow, in app.css): "Your turn" is said under the caption, not over its buttons. */
 .room.showing ~ .turn-banner { top: 190px; }
+/* A game that has ended (play.js head, renderTop; the box is the original's .over, in app.css): the winners' chips are
+   lit and the rest stand back. */
+.play-top .turnstrip.ended .tp { opacity: 0.35; }
+.play-top .turnstrip.ended .tp.won { opacity: 1; box-shadow: 0 0 0 2px var(--brass); }
+.play-main .over { display: grid; gap: 6px; }
+.play-main .over h2 { margin: 0; }
+.play-main .over p { margin: 0; }

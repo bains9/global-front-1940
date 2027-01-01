@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -229,6 +229,10 @@ function boxAt(el, point) {
 board.onCam = () => { plan.place(); placeDrop(); const p = placing?.put; if (p) boxAt(putBox.el, p.at); };
 const myPlayers = () => SEAT_ROWS.flatMap((r) => r.players).filter((p) => (info.seats?.[p] ?? 'person') === 'person' && holder(p).mine);
 
+/** How the game ended, once it has: which side won, in which round, and how this person fared (logic.mjs resultOf). */
+const ending = () => resultOf(raw, { side: sideOfPlayer, power: powerOf, order: SEAT_ROWS.map((r) => r.power), mine: myPlayers(), lastRound: rec.steps.findLast((s) => s.player)?.round });
+let endTold = false; // the card of how it ended has been opened once
+
 /** What a look at the game showed, as one string: the screen is only drawn again when this changes. */
 const seen = () => JSON.stringify([running, kept, info, gone, asleep, waking, raw && [raw.answered, raw.busy, raw.over, raw.failed, raw.question, raw.step, rec.lines.length], trouble, gaveUp(), acting, me, seating]);
 let drawn = null;
@@ -291,14 +295,15 @@ function renderTop() {
   const strip = running && raw && !waking ? turnStrip(raw.step, SEAT_ROWS, (player) => holder(player).mine) : null;
   if (!strip) { clear(topBox); return; }
   const seatOf = (row) => { const hold = holder(row.players[0]); return `${POWERS[row.power].name} · ${holderWords(hold.kind, hold.name)}${hold.mine && hold.kind === 'person' ? ' (you)' : ''}`; };
-  const v = victoryStatus(game), over = !!raw.over;
+  const v = victoryStatus(game), over = !!raw.over, end = ending();
   const cities = 'The Axis win holding 8 victory cities in Europe or 6 in the Pacific, and one of their own capitals. The Allies win holding Berlin, Rome and Tokyo, and one of their own.';
   clear(topBox).append(h('div.top-sep'),
-    h('div.turnstrip', { role: 'list', 'aria-label': 'The powers, in the order they play' }, strip.chips.map((c, i) => h(`div.tp${over ? '' : `${c.on ? '.active' : ''}${c.done ? '.done' : ''}`}${c.mine ? '.mine' : ''}`,
+    // a finished game has no power to move and no phase: the winning side's chips are lit instead (the original's)
+    h(`div.turnstrip${over ? '.ended' : ''}`, { role: 'list', 'aria-label': over ? 'The powers; the winners are lit' : 'The powers, in the order they play' }, strip.chips.map((c, i) => h(`div.tp${over ? (end?.powers.includes(c.power) ? '.won' : '') : `${c.on ? '.active' : ''}${c.done ? '.done' : ''}`}${c.mine ? '.mine' : ''}`,
       { role: 'listitem', title: seatOf(SEAT_ROWS[i]), 'aria-label': `${seatOf(SEAT_ROWS[i])}${c.on && !over ? ': playing now' : ''}` }, emblem(c.power)))),
-    over ? h('div.phasebar.final', h('span.on', 'Game over')) : h('div.phasebar', strip.phases.map((p) => h(`span${p.on ? '.on' : p.past ? '.past' : ''}`, p.name))),
+    over ? h('div.phasebar.final', h('span.on', 'Game over'), end?.side ? h('span.past', end.text) : null) : h('div.phasebar', strip.phases.map((p) => h(`span${p.on ? '.on' : p.past ? '.past' : ''}`, p.name))),
     h('div.top-right',
-      h('div.stat', h('b.num', `R${strip.round}`), h('small', over ? 'Final round' : 'Round')),
+      h('div.stat', h('b.num', `R${over ? end?.round ?? strip.round : strip.round}`), h('small', over ? 'Final round' : 'Round')),
       over ? null : purseStat(raw.step.player),
       (v.theatres ?? []).map((t) => h('div.stat', { title: cities }, h('b.num', `${t.held}/${t.target}`), h('small', `Axis · ${t.name.replace('the ', '')}`))),
       h('div.stat', { title: cities }, h('b.num', `${v.capitalsTaken}/3`), h('small', 'Axis capitals taken'))));
@@ -385,6 +390,9 @@ function take(state) {
   if (key !== seenKey) { seenKey = key; seenAt = Number(kept1(longStore, key)) || 0; card = null; stopPlay(); }
   if (seenAt > (state.logNext ?? 0)) seenAt = 0; // the record is shorter than what was seen: a phase was started again, or it is another game under an old name
   const q = state.question;
+  // a game that has ended: what happened since this person last looked is told once, as after any turn
+  if (state.over && !endTold && rec.lines.length >= (state.logNext ?? 0)) { endTold = true; openCard(); }
+  if (!state.over) endTold = false;
   if ((q?.id ?? null) === qid) return;
   qid = q?.id ?? null;
   target = null; extra = {}; warned = new Set();
@@ -994,7 +1002,8 @@ function render() {
 
   // Built first, then put on the page: a part that throws leaves the old panel standing and says so, never a blank one.
   let parts;
-  try { parts = watched ? watchPanel() : [head(), note(), playBar(), cardBox(), ...body(), placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), chimeSwitch(), followSwitch(), odd()].filter(Boolean); }
+  // (in a game that has ended the place clicked is told right under the result: the map is there to be looked over)
+  try { parts = watched ? watchPanel() : [head(), note(), playBar(), raw?.over ? placeBox() : null, cardBox(), ...body(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), chimeSwitch(), followSwitch(), odd()].filter(Boolean); }
   catch (e) { console.error(e); parts = [h('div.note.bad', { role: 'alert' }, 'This panel could not be drawn. The game is unharmed; it is tried again at the next look.')]; drawn = null; }
   // The whole panel is made anew, so what had the focus is found again: the same kind of control with the same words.
   const mark = (el) => `${el.tagName}|${el.id || el.getAttribute('aria-label') || el.textContent.slice(0, 60)}`;
@@ -1040,7 +1049,13 @@ function head() {
   if (!running || !raw) return h('div.play-head', h('h2', 'No game is running'), h('p.dim', 'Choose who sits where, then start.'));
   const q = raw.question, step = raw.step;
   if (raw.failed) return h('div.play-head', h('h2', 'The game has stopped'), h('p.turn', `Round ${step.round}`));
-  if (raw.over) return h('div.play-head', h('h2', 'The game is over'), h('p.turn', raw.winners.length ? `Won by ${[...new Set(raw.winners.map(powerName))].join(', ')}.` : 'Nobody won.'));
+  if (raw.over) {
+    const end = ending(), names = end.powers.map((id) => POWERS[id].name);
+    return h('div.over', h('h2', end.text), h('p.muted', `Round ${end.round}.`),
+      end.mine ? h('p', end.mine === 'won' ? 'You are on the winning side.' : 'Your side has lost.') : null,
+      names.length ? h('p.play-small', `The winners: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}.`) : h('p.play-small', 'Nobody won.'),
+      h('p.play-small', 'The map stays as it ended: click any place to look it over.'));
+  }
   const seat = q?.seat ?? step.player, hold = holder(seat);
   const whose = `Round ${step.round} · ${powerName(seat)} · ${holderWords(hold.kind, hold.name)}${hold.mine && hold.kind === 'person' ? ' (you)' : ''}`;
   if (!q) return h('div.play-head', h('h2', `${powerName(step.player)} is playing`), h('p.turn', whose));
@@ -1076,9 +1091,9 @@ function playBar() {
 
 /** "Since your last turn": what the record says happened, power by power. */
 function cardBox() {
-  if (!card || play || !mineNow()) return null;
-  return h('section.play-card', { 'aria-label': 'Since your last turn' },
-    h('h3', card.opening ? 'The war so far' : 'Since your last turn'),
+  if (!card || play || !(mineNow() || raw?.over)) return null;
+  return h('section.play-card', { 'aria-label': raw?.over ? 'How it ended' : 'Since your last turn' },
+    h('h3', raw?.over ? 'How it ended' : card.opening ? 'The war so far' : 'Since your last turn'),
     card.powers.map((p) => h('div.play-card-power', h('h4', p.title), h('ul', p.lines.map((line) => h('li', line))))),
     h('div.play-actions',
       h('button.btn.primary', { on: { click: () => startPlay(card.from) } }, 'Show me on the map'),
@@ -1403,7 +1418,7 @@ function viewOf(id) {
     powerName, thing: (type) => FACILITY[type]?.[1] ?? null });
 }
 function placeBox() {
-  const v = looked && running && raw && !raw.over ? viewOf(looked) : null;
+  const v = looked && running && raw ? viewOf(looked) : null;
   if (!v) return null;
   const ours = (owner) => (POWERS[POWER[owner]] ? POWER[owner] : null);
   return h('div.zonecard', { role: 'region', 'aria-label': `About ${v.name}` },

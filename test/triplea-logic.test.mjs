@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1263,4 +1263,28 @@ test('the battles of a turn that has ended are the ones its own players attacked
   assert.deepEqual(battlesOfTurn(['a', 'c', 'e'], starts, ['Russians'], given), ['e']);
   assert.deepEqual(battlesOfTurn(['x'], starts, ['Russians'], given), [], 'a battle the page knows no opening of is nobody\'s');
   assert.deepEqual(battlesOfTurn([], starts, ['Russians'], given), []);
+});
+
+// ---- a game that has ended (the original's win screen, js/game.js result and renderSide)
+const ended = { // as the Java program tells it once the Allies hold Berlin, Rome and Tokyo (a game on this computer, 31 Dec)
+  over: true, winners: ['Russians', 'British', 'UK_Pacific', 'ANZAC', 'Americans', 'Chinese', 'French', 'Dutch'], step: { name: 'gameInitDelegate', player: null, round: 13 } };
+const sides = { Germans: 'axis', Japanese: 'axis', Italians: 'axis', Russians: 'allies', British: 'allies', UK_Pacific: 'allies', ANZAC: 'allies', Americans: 'allies', Chinese: 'allies', French: 'allies' };
+const powers = { Germans: 'germany', Russians: 'ussr', Japanese: 'japan', Americans: 'usa', Chinese: 'china', British: 'uk', UK_Pacific: 'uk', Italians: 'italy', ANZAC: 'anzac', French: 'france' };
+const told4 = (state, mine, lastRound) => resultOf(state, { side: (p) => sides[p] ?? null, power: (p) => powers[p] ?? null, order: ['germany', 'ussr', 'japan', 'usa', 'china', 'uk', 'italy', 'anzac', 'france'], mine, lastRound });
+
+test('a finished game says which side won, in which round, and how this person fared', () => {
+  assert.deepEqual(told4(ended, ['Germans', 'Japanese'], 12), { text: 'The Allies win', side: 'allies', round: 12, powers: ['ussr', 'usa', 'china', 'uk', 'anzac', 'france'], mine: 'lost' });
+  assert.equal(told4(ended, ['British'], 12).mine, 'won');
+  assert.equal(told4(ended, [], 12).mine, null, 'somebody only watching');
+  assert.equal(told4(ended, ['Germans', 'Russians'], 12).mine, 'won', 'one who held a seat on the winning side won');
+  // the engine's own step has gone on to the next round: without the record, the round is the one before it
+  assert.equal(told4(ended, [], undefined).round, 12);
+  const axis = told4({ over: true, winners: ['Germans', 'Italians', 'Japanese'], step: { round: 9 } }, ['Japanese'], 8);
+  assert.deepEqual([axis.text, axis.side, axis.powers, axis.mine], ['The Axis win', 'axis', ['germany', 'japan', 'italy'], 'won']);
+  // nobody won (the game was ended), or the engine names winners this page cannot put on a side
+  assert.deepEqual(told4({ over: true, winners: [], step: { round: 5 } }, ['Germans'], 4), { text: 'The game is over', side: null, round: 4, powers: [], mine: null });
+  assert.equal(told4({ over: true, winners: ['Dutch'], step: { round: 5 } }, [], 4).text, 'The game is over');
+  // a game still being played has no result
+  assert.equal(told4({ over: false, winners: [], step: { round: 5 } }, [], 4), null);
+  assert.equal(told4(null, [], 4), null);
 });

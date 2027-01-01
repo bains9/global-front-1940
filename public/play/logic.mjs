@@ -453,6 +453,27 @@ export function turnOf(state, players) {
   return turn < 0 ? null : { round: state.step.round, turn, order: players, winner: state.over ? true : null };
 }
 /**
+ * How a game that has ended ended (the original's win screen, js/game.js `result`): { text, side, round, powers, mine },
+ * or null while it is being played.
+ *  - `text`: "The Allies win", "The Axis win", or "The game is over" where nobody won or the winners are of no one side;
+ *  - `round`: the last round played. The engine's own step has gone on to the next round by then, so it is the round
+ *    of the record's last step (`lastRound`), or the one before the engine's;
+ *  - `powers`: the winners as our powers, each once, in the order they play;
+ *  - `mine`: 'won' or 'lost' for a person who held a seat, null for one who did not or where nobody won.
+ * @param side   (player) => 'axis' | 'allies' | null
+ * @param power  (player) => our power, or null for a player of the engine's that is none of ours
+ * @param order  our powers in the order they play
+ * @param mine   the engine's players this person holds
+ */
+export function resultOf(state, { side, power, order, mine, lastRound }) {
+  if (!state?.over) return null;
+  const winners = state.winners ?? [], sides = new Set(winners.map(side).filter(Boolean)), won = sides.size === 1 ? [...sides][0] : null;
+  const round = lastRound ?? Math.max(1, (state.step?.round ?? 1) - 1), held = new Set(winners.map(power).filter(Boolean));
+  return { text: won === 'allies' ? 'The Allies win' : won === 'axis' ? 'The Axis win' : 'The game is over', side: won, round,
+    powers: won ? order.filter((id) => held.has(id)) : [], mine: won && mine.length ? (mine.some((player) => side(player) === won) ? 'won' : 'lost') : null };
+}
+
+/**
  * The battles among `ids` that a turn which has just ended fought: those its players attacked in and that no earlier
  * turn was given. They are marked in `given`. A battle fought later in the same place by another power is not this
  * turn's; nor is one this power fights there a round later, once this turn has its own.
