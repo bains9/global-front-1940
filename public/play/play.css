@@ -13,6 +13,7 @@
 .play-main p { margin: 0; }
 .play-head { display: grid; gap: 4px; }
 .play-head .turn { color: var(--ink-2); font-size: 14px; }
+.play-main .at-peace { color: #f0d79b; font-weight: 500; } /* at war with nobody: that is why nothing can attack (the original's .phase-head.peace) */
 .play-rows { display: grid; gap: 6px; }
 .play-main .urow { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 10px; }
 .play-main .urow .nm { display: grid; }

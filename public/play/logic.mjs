@@ -711,6 +711,27 @@ export function politicsWords(action, seat, name) {
 /** Whether two players are at war, by the engine's list of pairs (its state's `war`). */
 export const atWar = (war, a, b) => (war ?? []).some(([x, y]) => (x === a && y === b) || (x === b && y === a));
 
+/** What the war-and-peace step says first, of a `peaceList`: that there is a choice, or that there is none yet. */
+export function politicsHead({ peace, others }) {
+  if (others.length || peace.some((r) => r.action)) return 'You may do one of these now, or go on. It cannot be taken back.';
+  return peace.length ? 'You cannot declare war on anybody yet. Go on to the moves.' : 'There is nothing to declare now. Go on to the moves.';
+}
+
+/** Whether a player is at war with nobody of the other side (the original's `lonely`). False when the wars are not known. */
+export const atPeace = (player, war, players, side) => !!war && !!side(player) && !players.some((p) => side(p) && side(p) !== side(player) && atWar(war, player, p));
+
+/**
+ * What a moving phase is for and how it is done, for the head of its panel (the original's js/drag.js howTo): { peace, text, how }.
+ * `peace`: the attack phase of a power with no enemy, which is the first thing to see. `back`: the step where war is
+ * declared can be gone back into. `touch`: a finger, which has no click and no shift key.
+ */
+export function moveHelp({ attack, touch, peace, back, power }) {
+  const how = touch ? 'Or tap a unit, then tap where it goes.' : 'Or click a unit, then click where it goes. Shift-click picks one more at a time.';
+  if (!attack) return { peace: false, text: 'Move the units that didn\'t fight, and land your planes: drag a unit to where it should go and choose how many.', how };
+  if (!peace) return { peace: false, text: 'Drag a unit onto an enemy and choose how many go. When all your attacks are set, press "Done attacking".', how };
+  return { peace: true, text: `${power} is at peace with every power on the other side, so there is no enemy to attack. ${back ? 'War is declared in the step before this one, once the rules allow it: "Back to war and peace" is below.' : 'Press "Done attacking" and move your units in the next step.'}`, how: null };
+}
+
 /**
  * War and peace as the person sees it at the politics step: { peace: [{ name, action }], others: [action] }.
  * `peace`: each power of the other side the seat is not at war with, by name (a power of two players is one line),

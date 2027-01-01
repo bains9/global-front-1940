@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -34,6 +34,7 @@ import { tellUpdate, startOffline, canInstall, installGame } from '/js/install.j
 // on this page is played by TripleA's own file for Global 1940, its Balanced version.
 const RULES = { name: 'Global 1940 Balanced', by: 'TripleA\'s own rules file', blurb: 'This game is played by TripleA\'s own rules for Global 1940, in their Balanced version. The rule sets of the original game (Standard, Tournament, Bloodbath) are being moved over to this engine.' };
 const TOUCHY = matchMedia('(hover: none)').matches; // a finger, not a mouse: things are tapped, not dragged from the panel
+const CLICK = TOUCHY ? 'tap' : 'click', CLICKS = TOUCHY ? 'Tap' : 'Click'; // what is done to a thing on this screen, in words
 const engine = { newGame, addUnit, seatCarriers, isSeaZone };
 const FACILITY = { factory_minor: ['factory-minor', 'Minor factory'], factory_major: ['factory-major', 'Major factory'], factory_upgrade: ['factory-major', 'Factory upgrade'], airfield: ['airbase', 'Air base'], harbour: ['navalbase', 'Naval base'] };
 const HEAD = { purchase: 'Buy units', combat: 'Move to attack', noncombat: 'Move without fighting', losses: 'Choose losses', place: 'Place new units', research: 'Research', politics: 'War and peace',
@@ -1299,7 +1300,7 @@ function head() {
     return h('div.over', h('h2', end.text), h('p.muted', `Round ${end.round}.`),
       end.mine ? h('p', end.mine === 'won' ? 'You are on the winning side.' : 'Your side has lost.') : null,
       names.length ? h('p.play-small', `The winners: ${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]}.`) : h('p.play-small', 'Nobody won.'),
-      h('p.play-small', 'The map stays as it ended: click any place to look it over.'));
+      h('p.play-small', `The map stays as it ended: ${CLICK} any place to look it over.`));
   }
   const seat = q?.seat ?? step.player, hold = holder(seat);
   const whose = `Round ${step.round} · ${powerName(seat)} · ${hold.open ? 'nobody yet' : holderWords(hold.kind, hold.name)}${hold.mine && hold.kind === 'person' ? ' (you)' : ''}`;
@@ -1581,12 +1582,13 @@ function movePanel(q) {
   const power = powerOf(q.seat), out = [], attack = q.phase === 'combat';
   if (!sel) {
     const stacks = Object.keys(raw.board).filter((name) => ourZone(name, names) && stackOf(raw.board, name, q.seat).length).sort((a, b) => placeName(a).localeCompare(placeName(b)));
-    out.push(h('p', 'Click one of your stacks on the map, or choose it here.'),
+    const help = moveHelp({ attack, touch: TOUCHY, power: powerName(q.seat), peace: atPeace(q.seat, raw.war, SEAT_ROWS.flatMap((r) => r.players), sideOfPlayer), back: /Politics$/.test(info.before?.step ?? '') });
+    out.push(h(`p${help.peace ? '.at-peace' : ''}`, help.text), help.how && h('p.play-small', help.how),
       h('details.play-list', h('summary', `Your stacks (${stacks.length})`), h('div.play-rows', stacks.map((name) => h('button.btn', { on: { click: () => { const id = ourZone(name, names); goTo(id); select(id); } } }, placeName(name))))));
   } else {
     const all = linesOf(raw.board, sel.name, q.seat), loose = all.filter((l) => !l.on), aboard = all.filter((l) => l.on);
     out.push(h('h3', `From ${zoneName(sel.zone)}`), h('div.play-rows', loose.map((l) => lineRow(l, all, power))));
-    if (aboard.length) out.push(h('p.play-small', 'Aboard. They go where their ship goes. To land them, pick them here and click the land.'), h('div.play-rows', aboard.map((l) => lineRow(l, all, power))));
+    if (aboard.length) out.push(h('p.play-small', `Aboard. They go where their ship goes. To land them, pick them here and ${CLICK} the land.`), h('div.play-rows', aboard.map((l) => lineRow(l, all, power))));
     const spot = target && reach?.entries.get(target);
     if (spot) out.push(orderCard(q, spot, all));
     else {
@@ -1597,7 +1599,7 @@ function movePanel(q) {
       const held = stuck.filter((l) => l.on).map((l) => `${pieceName(l.type)} aboard ${pieceName(l.carrier)} ${l.on}`);
       out.push(reach?.asking ? h('p.play-small', 'Working out where they can go…')
         : reach?.note ? h('p.play-small', reach.note)
-        : h('p.play-small', `${plural(spots.length, 'place')} in reach${fights ? `, ${fights} of them an attack` : ''}${boards ? `, ${boards} of them to board ships` : ''}${seas ? `, ${seas} of them across the sea` : ''}. Click one on the map or choose it below, then say yes here.`
+        : h('p.play-small', `${plural(spots.length, 'place')} in reach${fights ? `, ${fights} of them an attack` : ''}${boards ? `, ${boards} of them to board ships` : ''}${seas ? `, ${seas} of them across the sea` : ''}. ${CLICKS} one on the map or choose it below, then say yes here.`
           + (stay.length ? ` Cannot move now: ${stay.join(', ')}.` : '')
           + (held.length ? ` Nowhere to land from here now: ${held.join(', ')}.${attack ? ' While you make attack moves, units aboard land only on enemy land.' : ''}` : '')
           + (attack && all.some((l) => l.key === 'mech_infantry') ? (all.some((l) => l.key === 'armour') ? ' Mechanized infantry blitz through beside tanks: one goes with each tank you send.' : ' Mechanized infantry blitz only beside tanks.') : '')));
@@ -1780,7 +1782,7 @@ function politicsPanel(q) {
     if (await ask([`${what}? This cannot be undone.`, also.join(' ')].filter(Boolean).join('\n\n'), what, 'Cancel', { danger: true })) act({ action: a.name }, 'Declaring…');
   };
   const button = (a) => h('button.btn', { on: { click: () => declare(a) } }, politicsWords(a, q.seat, inWords));
-  return [h('p', 'You may do one of these now, or go on. It cannot be taken back.'),
+  return [h('p', politicsHead(list)),
     list.peace.length ? h('h3', 'At peace with') : null,
     list.peace.length ? h('div.play-rows', list.peace.map((r) => (r.action ? button(r.action) : h('p.play-small', `${r.name}: no war can be declared on it now.`)))) : null,
     list.others.length ? h('div.play-rows', list.others.map(button)) : null,
@@ -1791,7 +1793,7 @@ function politicsPanel(q) {
 function battlePanel(q) {
   const rows = battleChoices(q, { word: (at) => plan.word(at), place: placeName, isSea: seaName });
   const show = (b) => { const id = ourZone(b.at, names); if (id) board.bringIntoView(id); if (plan.at === b.at) plan.close(); else plan.look(b.at); render(); };
-  return [h('p', 'You have more than one battle to fight. Choose which comes next. Click a battle on the map, or here, to see both sides first.'),
+  return [h('p', `You have more than one battle to fight. Choose which comes next. ${CLICKS} a battle on the map, or here, to see both sides first.`),
     h('div.play-rows', rows.map((b) => h(`div.play-battle${plan.at === b.at ? '.on' : ''}`, h('div.nm', b.name, h('small', b.odds ? `${b.kind} · ${b.odds}` : b.kind)),
       b.card ? h('button.btn', { 'aria-pressed': String(plan.at === b.at), 'aria-label': `${plan.at === b.at ? 'Hide' : 'Show'} both sides in ${b.name}`, on: { click: () => show(b) } }, plan.at === b.at ? 'Hide' : 'Both sides') : null,
       h('button.btn.primary', { 'aria-label': `Fight in ${b.name}`, on: { click: () => fightAt(b) } }, 'Fight here'))))];

@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1535,5 +1535,39 @@ test('what is new in the chat is what others wrote since this person last had it
   assert.equal(chatLabel(0, 0), 'Chat');
   assert.equal(chatLabel(4, 0), 'Chat (4)');
   assert.equal(chatLabel(4, 2), 'Chat (4) · 2 new');
+});
+
+// ---- what each moving phase is for (the original's help, js/drag.js howTo and js/game.js movePanel)
+test('a power at war with nobody on the other side is known from the engine\'s own list of wars', () => {
+  const players = ['Germans', 'Russians', 'Americans', 'British', 'Italians', 'Japanese'];
+  const side = (p) => ({ Germans: 'axis', Italians: 'axis', Japanese: 'axis', Russians: 'allies', Americans: 'allies', British: 'allies' }[p] ?? null);
+  const war = [['British', 'Germans'], ['British', 'Italians'], ['Pirates', 'Russians'], ['Germans', 'Neutral_Allies']];
+  assert.equal(atPeace('Russians', war, players, side), true, 'the engine\'s "Pirates" are nobody to fight');
+  assert.equal(atPeace('Germans', war, players, side), false);
+  assert.equal(atPeace('British', war, players, side), false, 'whichever way round the pair is written');
+  assert.equal(atPeace('Russians', [...war, ['Germans', 'Russians']], players, side), false);
+  assert.equal(atPeace('Russians', undefined, players, side), false, 'with no word of the wars nothing is claimed');
+});
+
+test('each moving phase says what it is for and how to do it, by mouse or by finger', () => {
+  const mouse = { attack: true, touch: false, peace: false, back: false, power: 'Germany' };
+  assert.deepEqual(moveHelp(mouse), { peace: false, text: 'Drag a unit onto an enemy and choose how many go. When all your attacks are set, press "Done attacking".',
+    how: 'Or click a unit, then click where it goes. Shift-click picks one more at a time.' });
+  assert.deepEqual(moveHelp({ ...mouse, attack: false }), { peace: false, text: 'Move the units that didn\'t fight, and land your planes: drag a unit to where it should go and choose how many.',
+    how: 'Or click a unit, then click where it goes. Shift-click picks one more at a time.' });
+  assert.equal(moveHelp({ ...mouse, touch: true }).how, 'Or tap a unit, then tap where it goes.');
+  assert.equal(moveHelp({ ...mouse, touch: true }).text, moveHelp(mouse).text, 'a finger can drag too');
+});
+
+test('a power at peace is told why it has nobody to attack, and where war is declared', () => {
+  const calm = { attack: true, touch: false, peace: true, back: true, power: 'Soviet Union' };
+  assert.deepEqual(moveHelp(calm), { peace: true, text: 'Soviet Union is at peace with every power on the other side, so there is no enemy to attack. War is declared in the step before this one, once the rules allow it: "Back to war and peace" is below.', how: null }, 'with nobody to attack, how to attack is not explained');
+  assert.equal(moveHelp({ ...calm, back: false }).text, 'Soviet Union is at peace with every power on the other side, so there is no enemy to attack. Press "Done attacking" and move your units in the next step.');
+  assert.equal(moveHelp({ ...calm, attack: false }).peace, false, 'moving without fighting is the same at peace');
+  // the step where war is declared does not offer a choice when it has none
+  assert.equal(politicsHead({ peace: [{ name: 'Germany', action: null }], others: [] }), 'You cannot declare war on anybody yet. Go on to the moves.');
+  assert.equal(politicsHead({ peace: [{ name: 'Germany', action: null }, { name: 'Japan', action: { name: 'x' } }], others: [] }), 'You may do one of these now, or go on. It cannot be taken back.');
+  assert.equal(politicsHead({ peace: [], others: [{ name: 'x' }] }), 'You may do one of these now, or go on. It cannot be taken back.');
+  assert.equal(politicsHead({ peace: [], others: [] }), 'There is nothing to declare now. Go on to the moves.');
 });
 
