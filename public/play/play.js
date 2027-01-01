@@ -17,7 +17,7 @@ import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
   roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn } from './logic.mjs';
-import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf } from './story.mjs';
+import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
 import { createPlan } from './plan.js';
@@ -747,7 +747,11 @@ async function endPhase(q, question, yes, saying) {
 
 // ---- the card, and the playback
 /** How the card names things. Britain is two players in the engine: the card says which half. */
-const cardWords = { name: (player) => (player === 'UK_Pacific' ? 'United Kingdom, the Pacific half' : powerName(player)), place: placeName, unit: (kind, n) => `${n} ${pieceName(kind)}` };
+const cardWords = { name: (player) => (player === 'UK_Pacific' ? 'United Kingdom, the Pacific half' : powerName(player)), place: placeName, unit: (kind, n) => `${n} ${many(pieceName(kind), n)}` };
+/** "2 Tanks", "3 Infantry": a piece's name for more than one of it. */
+function many(word, n) { return n > 1 && /[a-rt-xz]$/i.test(word) ? `${word}s` : word; }
+/** How the log names things: a power by its plain name (Britain's two players are one power there). */
+const logWords = { ...cardWords, name: powerName };
 /** The card for what has happened since this person last looked, when a question opens for them. */
 function openCard() {
   if (seenAt >= rec.lines.length) { card = null; return; }
@@ -1005,16 +1009,30 @@ function render() {
   try { renderPut(); } catch (e) { console.error(e); }   // nor the box at a place where units are put
 }
 
+/** Whether the log is folded away: kept on this device (the original's own switch, and the same one). */
+const logFolded = () => longStore?.getItem('gf.feedFolded') === '1';
+/**
+ * The log, in our own words (story.mjs sayLine): the engine's housekeeping left out, battles, land taken, losses and
+ * money marked for colour, under a heading for each step that has anything to tell. It folds away, as the original's.
+ */
 function drawLog() {
-  const atEnd = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 40;
-  const from = Math.max(0, rec.lines.length - 300), rows = [];
-  for (const turn of turnsOf(rec.lines.slice(from), rec.steps, from)) {
-    if (!turn.lines.length) continue;
-    if (turn.player) rows.push(h('div.play-step', `Round ${turn.round} · ${powerName(turn.player)}${STEP[turn.kind] ? ` · ${STEP[turn.kind]}` : ''}`));
-    for (const line of turn.lines) rows.push(h(line.startsWith('  ') ? 'div' : 'div.ev', line));
+  const folded = logFolded(), atEnd = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 40;
+  const fold = h('button.btn.small.fold', { type: 'button', 'aria-expanded': String(!folded), on: { click: () => { try { longStore?.setItem('gf.feedFolded', folded ? '0' : '1'); } catch { /* it then lasts as long as the page */ } drawLog(); } } }, folded ? 'Show' : 'Hide');
+  const rows = [h('div.play-log-head', h('b', 'Log'), fold)];
+  logBox.classList.toggle('folded', folded);
+  if (!folded) {
+    const from = Math.max(0, rec.lines.length - 300);
+    for (const turn of turnsOf(rec.lines.slice(from), rec.steps, from)) {
+      // a player of the engine's that is no power of ours (the Dutch, the neutrals, "Pirates") has no heading, and its empty purse is no news
+      const ours = !!powerOf(turn.player);
+      const said = turn.lines.map((line) => sayLine(line, logWords)).filter((x) => x && (ours || x.kind !== 'money'));
+      if (!said.length) continue;
+      if (ours) rows.push(h('div.play-step', `Round ${turn.round} · ${powerName(turn.player)}${STEP[turn.kind] ? ` · ${STEP[turn.kind]}` : ''}`));
+      for (const x of said) rows.push(h(`div.ln${x.sub ? '.sub' : '.ev'}${x.kind ? `.${x.kind}` : ''}`, x.text));
+    }
   }
   clear(logBox).append(...rows);
-  if (atEnd) logBox.scrollTop = logBox.scrollHeight;
+  if (atEnd && !folded) logBox.scrollTop = logBox.scrollHeight;
 }
 
 function head() {

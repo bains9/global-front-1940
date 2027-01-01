@@ -120,7 +120,7 @@ export function scenesOf(moved, logSteps, lines, base, from) {
   return out;
 }
 
-const PLACED = /^\s*(\d+) (\w+) placed in (.+?)\s*$/;
+const PLACED = /^\s*(\d+ \w+(?:(?:, | and )\d+ \w+)*) placed in (.+?)\s*$/; // "2 fighters and 4 infantry placed in Japan"
 const uniq = (xs) => [...new Set(xs)];
 
 /**
@@ -157,7 +157,7 @@ export function turnsPlayed(moved, logSteps, lines, base, from, { key = (player)
           if ((m = line.match(/^Battle in (.+)$/) ?? line.match(/^Strategic bombing raid in (.+)$/))) { if (!t.fights.includes(m[1])) t.fights.push(m[1]); }
           else if ((m = landTaken(line))) t.took.push({ place: m[2], by: m[1], from: m[3] });
           else if (/ lost in /.test(line)) { for (const u of line.matchAll(LOST)) { if (key(u[3]) === who) t.own += Number(u[1]); else t.dead += Number(u[1]); } }
-          else if ((m = line.match(PLACED))) t.placed.push({ place: m[3], kind: unitKind(m[2]), n: Number(m[1]) });
+          else if ((m = line.match(PLACED))) for (const u of unitsIn(m[1])) t.placed.push({ place: m[2], kind: u.kind, n: u.n });
         }
       }
       out.push(t);
@@ -220,6 +220,104 @@ export function words(recap, { name, place, unit }) {
     if (p.collected || p.objectives) lines.push(p.objectives ? `Collected ${p.collected} PUs, and ${p.objectives} more for objectives.` : `Collected ${p.collected} PUs.`);
     return { player: p.player, title: name(p.player), lines };
   });
+}
+
+// ---------------------------------------------------------------- the log in our own words
+
+/** Lines the engine writes for itself: nothing a player needs. A declaration of war is told once, by its own line, not pair by pair. */
+const NOISE = [/^Resetting and Giving Bonus Movement to Units$/, /^Cleaning up during movement phase$/, /^Recording Battle Statistics$/, /^Setting uses for triggers used this phase\.?$/, /^Game Loaded$/,
+  /^\w+ (is|are) now being played by: /, /^Battle casualty summary: /, /^Adding original owners$/, /^Adding shipyard production rules/, /^Preparing Airbases for Possible Scrambling$/,
+  /^\w+ removes resources: nothing$/, /^Units Change Ownership$/, /^(Trigger .+?|trigger\w+): Setting /, /^Trigger .+?: has removed /, /^\w+ succeeds on action: /,
+  /^\w+ creates battle in territory /, / activates a trigger called: /, /^Cleaning up after air battles$/, /^\w+ roll dice for .+:\s*none$/];
+/** "3 armour, 2 artilleries and 3 infantry" → [{ kind, n }] */
+const unitsIn = (text) => text.split(/, | and /).map((item) => item.trim().match(/^(\d+) (\w+)$/)).filter(Boolean).map((m) => ({ kind: unitKind(m[2]), n: Number(m[1]) }));
+/** "1 cruiser owned by the French, 1 cruiser owned by the British and …" → [[owner, [{ kind, n }]]], each owner once, in the order they come. */
+function ownersIn(text) {
+  const by = new Map();
+  for (const u of text.matchAll(LOST)) { if (!by.has(u[3])) by.set(u[3], []); by.get(u[3]).push({ kind: unitKind(u[2]), n: Number(u[1]) }); }
+  return [...by];
+}
+const pus = (n) => `${n} PU${Number(n) === 1 ? '' : 's'}`;
+/** A bonus as the record names it ("Japanese 1 Trade With America", "UK Pacific 4 No Enemy Submarines"), without the power and the number. */
+const bonusSaid = (said) => (said.match(/ \d+ (.+)$/)?.[1] ?? said).replace(/ (Or|And|Of|The|In|With|At|To) /g, (m) => m.toLowerCase());
+
+/**
+ * A line of the engine's record in our own words, for the log (the original's feed, js/game.js renderFeed):
+ * { text, kind, sub }, or null for a line the engine writes for itself. `kind` marks it for colour: 'bat' a battle,
+ * 'cap' land or war changing hands, 'loss' units or money lost, 'money' buying and income, '' the rest; `sub`: it
+ * belongs under the line before it (the engine sets such lines in). A line of a kind not known here is given as the
+ * engine wrote it: shown, never hidden.
+ * @param name   (player) => what to call a power
+ * @param place  (territory) => what to call a place
+ * @param unit   (kind, n) => "3 Infantry"
+ */
+export function sayLine(line, { name, place, unit }) {
+  const sub = /^\s/.test(line), t = line.trim(), out = (text, kind = '') => ({ text, kind, sub });
+  if (NOISE.some((re) => re.test(t))) return null;
+  const units = (text) => list(unitsIn(text).map((u) => unit(u.kind, u.n))), theirs = (us) => list(us.map((u) => unit(u.kind, u.n))), dice = (text) => text.split(',').join(' ');
+  let m;
+  if ((m = t.match(/^(.+) moved from (.+) to (.+)$/))) return out(`${units(m[1])}: ${place(m[2])} to ${place(m[3])}`);
+  if ((m = t.match(TAKES))) return /Sea Zone$/.test(m[2]) ? null : out(m[3] === 'Neutral' ? `${name(m[1])} takes ${place(m[2])}` : `${name(m[1])} takes ${place(m[2])} from ${name(m[3])}`, 'cap');
+  if ((m = t.match(/^(\w+) captures (\d+)\s*PUs? while taking .* capital$/))) return out(`${name(m[1])} captures ${pus(m[2])} with the capital`, 'cap');
+  if ((m = t.match(/^(\w+) destroys (\d+)\s*PUs? while taking .* capital$/))) return Number(m[2]) ? out(`${name(m[1])} destroys ${pus(m[2])} with the capital`, 'cap') : null;
+  if (/^\w+ converts factory_major into different units$/.test(t)) return out('The major factory taken there becomes a minor one');
+  if ((m = t.match(/^Battle in (.+)$/))) return out(`Battle for ${place(m[1])}`, 'bat');
+  if ((m = t.match(/^Strategic bombing raid in (.+)$/))) return out(`Bombing raid on ${place(m[1])}`, 'bat');
+  if (/(^|; )\w+ (attack|defend) with /.test(t)) {
+    // (an ally that is there and does not fight, "loiter and taunt", is not told)
+    const sides = t.split('; ').filter((side) => !/^\w+ loiter and taunt$/.test(side)).map((side) => side.match(/^(\w+) (attack|defend) with (.+)$/));
+    if (sides.length && sides.every(Boolean)) return out(sides.map((x) => `${name(x[1])} ${x[2]}s with ${units(x[3])}`).join('; '));
+  }
+  if ((m = t.match(/^(\w+) roll dice for .+ in .+, round \d+\s*:\s*([\d,]+)$/))) return out(`${name(m[1])} rolls ${dice(m[2])}`);
+  // raids, guns and planes
+  const bare = (kind) => unit(kind, 1).replace(/^1 /, '');
+  if ((m = t.match(/^(\w+) roll AA dice in (.+?)\s*:\s*([\d,]+)$/))) return out(`${name(m[1])}'s AA guns fire over ${place(m[2])}: ${dice(m[3])}`);
+  if ((m = t.match(/^(.+ owned by the \w+) killed by AA in .+$/))) return out(ownersIn(m[1]).map(([owner, us]) => `${name(owner)} loses ${theirs(us)} to AA fire`).join('; '), 'loss');
+  if ((m = t.match(/^Bombing raid in .+ rolls: ([\d,]+) and causes: (\d+) damage to unit: (\w+)$/))) return out(`Bombs on the ${bare(m[3])}: ${dice(m[1])}, ${m[2]} damage`);
+  if ((m = t.match(/^Air Battle in (.+)$/))) return out(`Air battle over ${place(m[1])}`, 'bat');
+  if ((m = t.match(/^(\w+) attacks with (\d+) units? heading to (.+)$/))) return out(`${name(m[1])} attacks with ${m[2]} unit${m[2] === '1' ? '' : 's'} on ${m[2] === '1' ? 'its' : 'their'} way to ${place(m[3])}`);
+  if (/^Air Battle is over, the remaining bombers go on to their targets$/.test(t)) return out('The air battle is over: the bombers go on to their targets');
+  if ((m = t.match(/^Bombing raid in (.+) causes (\d+) damage total\.\s+Damaged units is as follows: (.+)$/))) {
+    const each = m[3].split(', ').map((x) => x.match(/^(\w+) = (\d+)$/)).filter(Boolean);
+    return out(`The raid on ${place(m[1])} does ${m[2]} damage${each.length ? `: ${each.map((x) => `${bare(x[1])} ${x[2]}`).join(', ')}` : ''}`, 'loss');
+  }
+  if ((m = t.match(/^(\w+) scrambles to create a battle in territory (.+)$/))) return out(`${name(m[1])} scrambles to defend ${place(m[2])}`);
+  if ((m = t.match(/^Moving scrambled units? from .+ back to originating territory: (.+)$/))) return out(`The scrambled planes go back to ${place(m[1])}`);
+  if ((m = t.match(/^Trigger .+?: (\w+) captures territory (.+)$/))) return out(`${name(m[1])} takes ${place(m[2])}`, 'cap');
+  if ((m = t.match(/^Bombing raid in (.+) causes (\d+) damage total\.?$/))) return Number(m[2]) ? out(`The raid on ${place(m[1])} does ${m[2]} damage`, 'loss') : out(`The raid on ${place(m[1])} does no damage`);
+  if ((m = t.match(/^(\w+) repair damage of (.+?); Remaining resources: (\d+) PUs?;/))) {
+    const mended = m[2].split(/, | and /).map((x) => x.trim().match(/^(\d+)x (\w+)$/)).filter(Boolean);
+    if (mended.length) return out(`${name(m[1])} repairs ${list(mended.map((x) => `${x[1]} damage on the ${bare(x[2])}`))}. ${pus(m[3])} left.`, 'money');
+  }
+  if ((m = t.match(/^Kamikaze Suicide Attack attacks (.+ owned by the \w+) scoring (\d+) hits?\.\s+Rolls: ([\d,]+)$/))) {
+    return out(`Kamikaze attack on ${ownersIn(m[1]).map(([owner, us]) => `${theirs(us)} (${name(owner)})`).join(', ')}: rolls ${dice(m[3])}, ${Number(m[2]) ? `${m[2]} hit${m[2] === '1' ? '' : 's'}` : 'no hit'}`, 'bat');
+  }
+  if ((m = t.match(/^(\w+) scrambles (\d+) units? out of (.+) to defend against the attack in (.+)$/))) return out(`${name(m[1])} scrambles ${m[2]} unit${m[2] === '1' ? '' : 's'} from ${place(m[3])} to defend ${place(m[4])}`);
+  if ((m = t.match(/^(.+) could not land in (.+) and (?:was|were) removed$/))) {
+    const us = unitsIn(m[1]);
+    if (us.length) return out(`${theirs(us)} could not land at ${place(m[2])} and ${us.reduce((a, u) => a + u.n, 0) > 1 ? 'are' : 'is'} lost`, 'loss');
+  }
+  if ((m = t.match(/^(.+ owned by the \w+) submerged$/))) return out(ownersIn(m[1]).map(([owner, us]) => `${name(owner)} submerges ${theirs(us)}`).join('; '));
+  if ((m = t.match(/^(.+ owned by the \w+) retreated$/))) return out(ownersIn(m[1]).map(([owner, us]) => `${name(owner)} retreats ${theirs(us)}`).join('; '));
+  if ((m = t.match(/^(\w+) undo move \d+\.?$/))) return out(`${name(m[1])} takes a move back`);
+  if ((m = t.match(/^Trigger .+?: Changing Relationship for (\w+) and (\w+) from \w+ to (\w+)$/))) return out(`${name(m[1])} and ${name(m[2])} are now ${m[3] === 'War' ? 'at war' : m[3].toLowerCase()}`, 'cap');
+  if ((m = t.match(/^(.+ owned by the \w+) lost in .+$/))) return out(ownersIn(m[1]).map(([owner, us]) => `${name(owner)} loses ${theirs(us)}`).join('; '), 'loss');
+  if ((m = t.match(/^(.+ owned by the \w+) retreated to (.+)$/))) return out(ownersIn(m[1]).map(([owner, us]) => `${name(owner)} retreats ${theirs(us)} to ${place(m[2])}`).join('; '));
+  if ((m = t.match(/^Units damaged: (.+ owned by the \w+)$/))) return out(ownersIn(m[1]).map(([owner, us]) => `${name(owner)}: ${theirs(us)} damaged`).join('; '), 'loss');
+  if ((m = t.match(/^(\w+) win$/))) return out(`${name(m[1])} wins`, 'bat');
+  if ((m = t.match(PLACED))) return out(`${units(m[1])} placed in ${place(m[2])}`);
+  if ((m = t.match(/^(\w+) buy (.*?); Remaining resources: (\d+) PUs?;/))) return out(`${name(m[1])} buys ${m[2] === 'nothing' ? 'nothing' : units(m[2])}. ${pus(m[3])} left.`, 'money');
+  if ((m = t.match(/^(\w+) collect (\d+) PUs?(?: \((\d+) lost to blockades\))?; end with (\d+) PUs?$/))) return out(`${name(m[1])} collects ${pus(m[2])}${m[3] ? ` (${m[3]} lost to convoy raids)` : ''}: ${m[4]} in hand`, 'money');
+  if ((m = t.match(/^(?:Objective|Trigger) (.+?): (\w+) met a national objective for an additional (\d+) (?:Optional\[)?PUs?\]?; end with (\d+) /))) return out(`${name(m[2])}, bonus for ${bonusSaid(m[1])}: +${pus(m[3])}, ${m[4]} in hand`, 'money');
+  if ((m = t.match(/^Total Cost from Convoy Blockades: (\d+)$/))) return out(`Convoy raids cost ${pus(m[1])}`, 'loss');
+  if ((m = t.match(/^Rolling for Convoy Blockade Damage in (.+?)\.(?: Rolls: ([\d,]+))?$/))) return out(`Convoy raid in ${place(m[1])}${m[2] ? `: rolls ${dice(m[2])}` : ''}`);
+  if ((m = t.match(/^Rolls: ([\d,]+)$/))) return out(`Rolls ${dice(m[1])}`);
+  if ((m = t.match(/^Trigger .+?: (\w+) has (\d+) (\w+) placed in (.+)$/))) return out(`${name(m[1])} gets ${unit(unitKind(m[3]), Number(m[2]))} in ${place(m[4])}`);
+  if ((m = t.match(/^Some Units in (.+) change ownership: (.+)$/))) return out(`In ${place(m[1])}, ${units(m[2])} change hands`);
+  if ((m = t.match(/^(\w+) takes Political Action: Political Action \w+ To War With (\w+)$/))) return out(`${name(m[1])} declares war on ${WAR_ON[m[2]] ?? name(m[2])}`, 'cap');
+  if ((m = t.match(/have just won the game, with this victory: (\w+) Win$/))) return out(`The game is won: ${m[1]} win`, 'cap');
+  if ((m = t.match(/^Trigger (.+?): \w+ has their production frontier changed to: /))) return out(m[1]);
+  return out(t);
 }
 
 // ---------------------------------------------------------------- the page's own copy of the record

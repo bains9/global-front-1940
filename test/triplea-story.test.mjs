@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { turnsOf, recapOf, scenesOf, words, kindOfStep, unitKind, turnsPlayed, watchOf } from '../public/play/story.mjs';
+import { turnsOf, recapOf, scenesOf, words, kindOfStep, unitKind, turnsPlayed, watchOf, sayLine } from '../public/play/story.mjs';
 
 const record = JSON.parse(readFileSync(new URL('./fixtures/triplea-record.json', import.meta.url), 'utf8'));
 const { log, logSteps, moved } = record;
@@ -331,4 +331,118 @@ test('a watcher is shown two things of a turn: the attack as it sets out, then h
   assert.equal(watchOf({ ...turns[1], fights: [], took: [{ place: 'B', by: 'Russians', from: 'Germans' }], sent: [], placed: [] }, { place })[0].text, 'moves into B');
   // a turn in which nothing moved, fought or was placed is not shown at all
   assert.deepEqual(watchOf({ ...turns[1], sent: [], later: [], fights: [], took: [], dead: 0, own: 0, placed: [] }, { place }), []);
+});
+
+// ---- the log in our own words (the original's feed, js/game.js renderFeed): the engine's record line by line, its
+// housekeeping left out, the rest said plainly and marked for colour
+const NAMES = { Germans: 'Germany', Russians: 'Soviet Union', Japanese: 'Japan', Americans: 'United States', Chinese: 'China', British: 'United Kingdom', UK_Pacific: 'United Kingdom', Italians: 'Italy', ANZAC: 'ANZAC', French: 'France', Neutral_Allies: 'a pro-Allied neutral' };
+const UNITS = { infantry: 'Infantry', armour: 'Tank', artillery: 'Artillery', submarine: 'Submarine', destroyer: 'Destroyer', transport: 'Transport', fighter: 'Fighter', mech_infantry: 'Mechanized Inf.', battleship: 'Battleship', cruiser: 'Cruiser', factory_major: 'Major factory', aaGun: 'AA Gun' };
+const say = (line) => sayLine(line, { name: (p) => NAMES[p] ?? p, place: (x) => (/^(\d+) Sea Zone$/.test(x) ? `Sea Zone ${x.split(' ')[0]}` : x), unit: (kind, n) => `${n} ${UNITS[kind] ?? kind}${n > 1 && /[a-rt-xz]$/.test(UNITS[kind] ?? kind) ? 's' : ''}` });
+
+test('the engine\'s housekeeping is left out of the log', () => {
+  for (const line of ['Resetting and Giving Bonus Movement to Units', 'Cleaning up during movement phase', 'Recording Battle Statistics', 'Setting uses for triggers used this phase.', 'Game Loaded',
+    '  Germans are now being played by: Person', '  ANZAC is now being played by: Fast (AI)', '  Battle casualty summary: Battle score (TUV change) for attacker is -4', 'Adding original owners',
+    'Adding shipyard production rules - land/air units', 'Preparing Airbases for Possible Scrambling', 'Pirates removes resources: nothing', 'Units Change Ownership',
+    'Trigger Japanese Recruit Kamikaze Pilots alpha: Setting kamikazeZone to true for territoryAttachment attached to 6 Sea Zone', 'triggerFrenchDestroyPUsGermans: Setting destroysPUs to true for playerAttachment attached to French',
+    'Trigger Germans Conquer France: Setting switch to true for conditionAttachment_French_1_Liberation_Switch attached to French',
+    'Trigger Americans War Production Eastern: has removed 1 factory_minor owned by Americans in Eastern United States',
+    '  Japanese succeeds on action: Political Action Japanese To War With Allies: Changing Relationship for Japanese and Americans from Neutrality to War']) assert.equal(say(line), null, line);
+});
+
+test('moves, battles and their losses are said in our own words', () => {
+  assert.deepEqual(say('3 armour, 2 artilleries and 3 infantry moved from Holland Belgium to France'), { text: '3 Tanks, 2 Artillery and 3 Infantry: Holland Belgium to France', kind: '', sub: false });
+  assert.deepEqual(say('1 submarine moved from 103 Sea Zone to 106 Sea Zone'), { text: '1 Submarine: Sea Zone 103 to Sea Zone 106', kind: '', sub: false });
+  assert.deepEqual(say('Battle in 106 Sea Zone'), { text: 'Battle for Sea Zone 106', kind: 'bat', sub: false });
+  assert.deepEqual(say('Strategic bombing raid in Germany'), { text: 'Bombing raid on Germany', kind: 'bat', sub: false });
+  assert.deepEqual(say('  Germans attack with 2 submarines'), { text: 'Germany attacks with 2 Submarines', kind: '', sub: true });
+  assert.deepEqual(say('  British defend with 1 battleship and 1 cruiser; French defend with 1 cruiser'), { text: 'United Kingdom defends with 1 Battleship and 1 Cruiser; France defends with 1 Cruiser', kind: '', sub: true });
+  assert.deepEqual(say('  Germans roll dice for 2 submarines in 106 Sea Zone, round 2 : 6,5'), { text: 'Germany rolls 6 5', kind: '', sub: true });
+  assert.deepEqual(say('  1 submarine owned by the Germans lost in 106 Sea Zone'), { text: 'Germany loses 1 Submarine', kind: 'loss', sub: true });
+  assert.deepEqual(say('  3 infantry owned by the Germans and 2 mech_infantrys owned by the Germans lost in France'), { text: 'Germany loses 3 Infantry and 2 Mechanized Inf.', kind: 'loss', sub: true });
+  assert.deepEqual(say('  1 cruiser owned by the French, 1 cruiser owned by the British and 1 battleship owned by the British lost in 110 Sea Zone'), { text: 'France loses 1 Cruiser; United Kingdom loses 1 Cruiser and 1 Battleship', kind: 'loss', sub: true });
+  assert.deepEqual(say('  1 infantry owned by the Italians retreated to Ethiopia'), { text: 'Italy retreats 1 Infantry to Ethiopia', kind: '', sub: true });
+  assert.deepEqual(say('  Units damaged: 1 battleship owned by the British'), { text: 'United Kingdom: 1 Battleship damaged', kind: 'loss', sub: true });
+  assert.deepEqual(say('  British win'), { text: 'United Kingdom wins', kind: 'bat', sub: true });
+  assert.deepEqual(say('  Germans takes France from French'), { text: 'Germany takes France from France', kind: 'cap', sub: true });
+  assert.equal(say('  Germans takes 112 Sea Zone from Neutral'), null, 'a sea with a new holder is no news');
+  assert.deepEqual(say('  Germans captures 19PUs while taking French capital'), { text: 'Germany captures 19 PUs with the capital', kind: 'cap', sub: true });
+  assert.deepEqual(say('  Germans converts factory_major into different units'), { text: 'The major factory taken there becomes a minor one', kind: '', sub: true });
+});
+
+test('buying, placing, income and bonuses are said in our own words', () => {
+  assert.deepEqual(say('Japanese buy 1 armour, 1 infantry and 2 transports; Remaining resources: 3 PUs; 6 SuicideAttackTokens; '), { text: 'Japan buys 1 Tank, 1 Infantry and 2 Transports. 3 PUs left.', kind: 'money', sub: false });
+  assert.deepEqual(say('ANZAC buy nothing; Remaining resources: 54 PUs; '), { text: 'ANZAC buys nothing. 54 PUs left.', kind: 'money', sub: false });
+  assert.deepEqual(say('2 transports placed in 6 Sea Zone'), { text: '2 Transports placed in Sea Zone 6', kind: '', sub: false });
+  assert.deepEqual(say('Germans collect 38 PUs; end with 57 PUs'), { text: 'Germany collects 38 PUs: 57 in hand', kind: 'money', sub: false });
+  assert.deepEqual(say('Italians collect 15 PUs (2 lost to blockades); end with 17 PUs'), { text: 'Italy collects 15 PUs (2 lost to convoy raids): 17 in hand', kind: 'money', sub: false });
+  assert.deepEqual(say('Russians collect 1 PU; end with 1 PU'), { text: 'Soviet Union collects 1 PU: 1 in hand', kind: 'money', sub: false });
+  assert.deepEqual(say('Objective Japanese 1 Trade With America: Japanese met a national objective for an additional 10 PUs; end with 42 PUs'), { text: 'Japan, bonus for Trade with America: +10 PUs, 42 in hand', kind: 'money', sub: false });
+  assert.deepEqual(say('Trigger UK Pacific 4 No Enemy Submarines: UK_Pacific met a national objective for an additional 3 Optional[PUs]; end with 23 Optional[PUs]'), { text: 'United Kingdom, bonus for No Enemy Submarines: +3 PUs, 23 in hand', kind: 'money', sub: false });
+  assert.deepEqual(say('Total Cost from Convoy Blockades: 2'), { text: 'Convoy raids cost 2 PUs', kind: 'loss', sub: false });
+  assert.deepEqual(say('  Rolling for Convoy Blockade Damage in 97 Sea Zone. Rolls: 2'), { text: 'Convoy raid in Sea Zone 97: rolls 2', kind: '', sub: true });
+  assert.deepEqual(say('Trigger Americans War Production Eastern: Americans has 1 factory_major placed in Eastern United States'), { text: 'United States gets 1 Major factory in Eastern United States', kind: '', sub: false });
+  assert.deepEqual(say('Some Units in India change ownership: 1 armour, 1 artillery and 2 infantry'), { text: 'In India, 1 Tank, 1 Artillery and 2 Infantry change hands', kind: '', sub: false });
+});
+
+test('a declaration of war is one line, and the game\'s end is said', () => {
+  assert.deepEqual(say('Japanese takes Political Action: Political Action Japanese To War With Allies'), { text: 'Japan declares war on the Allies', kind: 'cap', sub: false });
+  assert.deepEqual(say('Germans takes Political Action: Political Action Germans To War With Russians'), { text: 'Germany declares war on Russia', kind: 'cap', sub: false });
+  assert.deepEqual(say('Players: ANZAC, Americans, British, Chinese, Dutch, French, Russians and UK_Pacific have just won the game, with this victory: Allies Win'), { text: 'The game is won: Allies win', kind: 'cap', sub: false });
+});
+
+test('raids, AA fire, kamikaze, scrambles and the rest of a long game are said in our own words', () => {
+  // from the record of a thirteen-round game on this computer (5,191 lines)
+  assert.deepEqual(say('  Germans roll AA dice in Western Germany : 4'), { text: 'Germany\'s AA guns fire over Western Germany: 4', kind: '', sub: true });
+  assert.deepEqual(say('  Americans roll AA dice in Guam : 5,5'), { text: 'United States\'s AA guns fire over Guam: 5 5', kind: '', sub: true });
+  assert.deepEqual(say('  1 bomber owned by the British killed by AA in Southern France'), { text: 'United Kingdom loses 1 bomber to AA fire', kind: 'loss', sub: true });
+  assert.deepEqual(say('  Bombing raid in United Kingdom rolls: 7,8 and causes: 15 damage to unit: factory_major'), { text: 'Bombs on the Major factory: 7 8, 15 damage', kind: '', sub: true });
+  assert.deepEqual(say('  Bombing raid in Western Germany causes 6 damage total.'), { text: 'The raid on Western Germany does 6 damage', kind: 'loss', sub: true });
+  assert.deepEqual(say('  Bombing raid in France causes 0 damage total.'), { text: 'The raid on France does no damage', kind: '', sub: true });
+  assert.deepEqual(say('Americans repair damage of 6x factory_major; Remaining resources: 99 PUs; '), { text: 'United States repairs 6 damage on the Major factory. 99 PUs left.', kind: 'money', sub: false });
+  assert.deepEqual(say('  Kamikaze Suicide Attack attacks 1 destroyer owned by the Americans scoring 0 hits.  Rolls: 4'), { text: 'Kamikaze attack on 1 Destroyer (United States): rolls 4, no hit', kind: 'bat', sub: true });
+  assert.deepEqual(say('  Kamikaze Suicide Attack attacks 1 cruiser owned by the Americans scoring 1 hits.  Rolls: 1'), { text: 'Kamikaze attack on 1 Cruiser (United States): rolls 1, 1 hit', kind: 'bat', sub: true });
+  assert.deepEqual(say('  British scrambles 1 units out of Scotland to defend against the attack in 111 Sea Zone'), { text: 'United Kingdom scrambles 1 unit from Scotland to defend Sea Zone 111', kind: '', sub: true });
+  assert.deepEqual(say('  2 fighters could not land in 111 Sea Zone and were removed'), { text: '2 Fighters could not land at Sea Zone 111 and are lost', kind: 'loss', sub: true });
+  assert.deepEqual(say('  1 submarine owned by the Japanese submerged'), { text: 'Japan submerges 1 Submarine', kind: '', sub: true });
+  assert.deepEqual(say('  1 fighter owned by the Italians retreated'), { text: 'Italy retreats 1 Fighter', kind: '', sub: true });
+  assert.deepEqual(say('Japanese undo move 4.'), { text: 'Japan takes a move back', kind: '', sub: false });
+  assert.deepEqual(say('Trigger Russians Allied Americans 5: Changing Relationship for Russians and Americans from Neutrality to Allied'), { text: 'Soviet Union and United States are now allied', kind: 'cap', sub: false });
+  assert.deepEqual(say('Trigger Some War: Changing Relationship for Germans and Russians from Neutrality to War'), { text: 'Germany and Soviet Union are now at war', kind: 'cap', sub: false });
+  for (const line of ['Americans creates battle in territory 35 Sea Zone', 'Trigger Americans Liberation France Liberated Syria 2 activates a trigger called: Trigger Americans Liberation France Liberated Syria 3']) assert.equal(say(line), null, line);
+});
+
+test('several kinds of unit placed at once are all told, in the log and in a turn', () => {
+  assert.deepEqual(say('2 fighters and 4 infantry placed in Japan'), { text: '2 Fighters and 4 Infantry placed in Japan', kind: '', sub: false });
+  assert.deepEqual(say('  Italians destroys 5PUs while taking French capital'), { text: 'Italy destroys 5 PUs with the capital', kind: 'cap', sub: true });
+  assert.equal(say('  Italians destroys 0PUs while taking French capital'), null, 'nothing was destroyed');
+  const steps = [{ at: 0, round: 3, player: 'Japanese', step: 'japanesePlace' }, { at: 2, round: 3, player: 'Americans', step: 'americansPurchase' }];
+  const [turn] = turnsPlayed([], steps, ['2 fighters and 4 infantry placed in Japan', '1 transport placed in 6 Sea Zone', 'Americans buy nothing; Remaining resources: 1 PUs; '], 0, 0);
+  assert.deepEqual(turn.placed, [{ place: 'Japan', kind: 'fighter', n: 2 }, { place: 'Japan', kind: 'infantry', n: 4 }, { place: '6 Sea Zone', kind: 'transport', n: 1 }]);
+});
+
+test('air battles, scrambles sent home and land handed over are said in our own words', () => {
+  // from the record of a sixteen-round game on the test copy (8,413 lines)
+  assert.deepEqual(say('Air Battle in United Kingdom'), { text: 'Air battle over United Kingdom', kind: 'bat', sub: false });
+  assert.deepEqual(say('  Germans attacks with 8 units heading to United Kingdom'), { text: 'Germany attacks with 8 units on their way to United Kingdom', kind: '', sub: true });
+  assert.deepEqual(say('  Air Battle is over, the remaining bombers go on to their targets'), { text: 'The air battle is over: the bombers go on to their targets', kind: '', sub: true });
+  assert.deepEqual(say('  Bombing raid in United Kingdom causes 17 damage total.  Damaged units is as follows: factory_major = 11, airfield = 6'), { text: 'The raid on United Kingdom does 17 damage: Major factory 11, airfield 6', kind: 'loss', sub: true });
+  assert.deepEqual(say('  British loiter and taunt; Americans attack with 1 cruiser and 1 destroyer'), { text: 'United States attacks with 1 Cruiser and 1 Destroyer', kind: '', sub: true }, 'an ally that is there and does not fight is not told');
+  assert.deepEqual(say('Italians scrambles to create a battle in territory 97 Sea Zone'), { text: 'Italy scrambles to defend Sea Zone 97', kind: '', sub: false });
+  assert.deepEqual(say('Moving scrambled unit from 97 Sea Zone  back to originating territory: Southern Italy'), { text: 'The scrambled planes go back to Southern Italy', kind: '', sub: false });
+  assert.deepEqual(say('Trigger Axis Conquer All France Tunisia 3: Neutral_Axis captures territory Tunisia'), { text: 'Neutral_Axis takes Tunisia', kind: 'cap', sub: false });
+  assert.deepEqual(say('Trigger Japanese Conquer Russians Territory By Mongolia 2: Russians captures territory Olgiy'), { text: 'Soviet Union takes Olgiy', kind: 'cap', sub: false });
+  assert.equal(say('  British roll dice for 1 transport in 97 Sea Zone, round 2 : none'), null, 'a unit that throws no die');
+  assert.equal(say('Cleaning up after air battles'), null);
+});
+
+test('a line of a kind the page does not know is shown as the engine wrote it, never hidden', () => {
+  assert.deepEqual(say('  Something nobody has seen yet: 42'), { text: 'Something nobody has seen yet: 42', kind: '', sub: true });
+  assert.deepEqual(say('Trigger Chinese Loses Burma Road: Chinese has their production frontier changed to: productionChinese_Burma_Road_Closed'), { text: 'Chinese Loses Burma Road', kind: '', sub: false }, 'a trigger\'s own name says it');
+});
+
+test('every line of the real record is either left out or said without the engine\'s own jargon', () => {
+  const said = log.map((line) => say(line)), shown = said.filter(Boolean);
+  assert.ok(shown.length > 700 && shown.length < log.length, `${shown.length} of ${log.length} lines are shown`);
+  for (const x of shown) assert.doesNotMatch(x.text, /Optional\[|owned by the|Remaining resources|roll dice for|attachment|Attachment|^\s|  /, x.text);
+  for (const x of shown) assert.ok(['', 'bat', 'cap', 'loss', 'money'].includes(x.kind), x.kind);
 });

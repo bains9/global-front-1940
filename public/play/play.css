@@ -35,6 +35,17 @@ details.play-income > .section { gap: 4px; }
 .play-dice { font: 13px/1.4 ui-monospace, Consolas, monospace; color: var(--ink-2); overflow-wrap: anywhere; }
 .play-log { flex: 0 0 32%; min-height: 120px; overflow: auto; padding: 10px 16px 14px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.45; white-space: pre-wrap; color: var(--ink-2); }
 .play-log .ev { color: var(--ink); }
+/* The log in our own words (play.js drawLog): lines under another are set in; battles, land taken, losses and money
+   are told apart by colour, as the original's feed does (.feed-body .ln, app.css). It folds away to its heading. */
+.play-log .ln.sub { padding-left: 14px; }
+.play-log .ln.bat { color: var(--ink); font-weight: 600; }
+.play-log .ln.cap { color: var(--brass-2); }
+.play-log .ln.loss { color: #f3b5a8; }
+.play-log .ln.money { color: var(--ink-2); font-style: italic; }
+.play-log-head { position: sticky; top: -10px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -10px -16px 4px; padding: 8px 16px 6px; background: var(--panel); font: 600 12px var(--display, inherit); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.play-log-head .fold { margin-left: auto; text-transform: none; letter-spacing: 0; }
+.play-log.folded { flex: 0 0 auto; min-height: 0; overflow: hidden; padding-bottom: 0; }
+.play-log.folded .play-log-head { margin-bottom: 0; }
 .play-busy { display: flex; align-items: center; gap: 10px; }
 .play-busy::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--brass); animation: play-spin .9s linear infinite; flex: none; }
 @keyframes play-spin { to { transform: rotate(360deg); } }
