@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead, strikeWords } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -627,7 +627,7 @@ test('the box where units are dropped: what the move is called, who defends, a r
   const spot = { group: null, parts: { infantry: dropTo('France', { battle: true }), armour: dropTo('France', { battle: true }) }, battle: true, takes: [], load: false, unload: false };
   const view = dropView({ spot, there: 'France', attack: true, lines: dropStack, counts: { infantry: 3, armour: 3, aaGun: 1 }, keys: ['infantry', 'armour'], name: dropName, word: dropWord, defenders: { infantry: 5, artillery: 1 } });
   assert.deepEqual(view, { kind: 'attack', title: 'Attack France', against: 'Against 5 infantry, 1 artillery', order: 'Attack France with 3 infantry and 3 tanks',
-    rows: [{ key: 'infantry', type: 'infantry', name: 'Infantry', n: 3, max: 4 }, { key: 'armour', type: 'armour', name: 'Tank', n: 3, max: 3 }], note: 'Staying: 1 AA Gun.', steps: null, ways: null, warn: '' });
+    rows: [{ key: 'infantry', type: 'infantry', name: 'Infantry', n: 3, max: 4 }, { key: 'armour', type: 'armour', name: 'Tank', n: 3, max: 3 }], note: 'Staying: 1 AA Gun.', steps: null, ways: null, joins: '', warn: '' });
   // nothing left in it: no order to give
   const none = dropView({ spot, there: 'France', attack: true, lines: dropStack, counts: { infantry: 0, armour: 0 }, keys: ['infantry', 'armour'], name: dropName, word: dropWord, defenders: { infantry: 5 } });
   assert.equal(none.order, '');
@@ -1571,3 +1571,26 @@ test('a power at peace is told why it has nobody to attack, and where war is dec
   assert.equal(politicsHead({ peace: [], others: [] }), 'There is nothing to declare now. Go on to the moves.');
 });
 
+// ---- Japan's strikes at warships (the original's kamikazeNote, js/game.js)
+test('a person with warships where Japan may strike them is told how many strikes are left, and where', () => {
+  const q = { kind: 'move', phase: 'combat', seat: 'Americans' }, war = [['Americans', 'Japanese']];
+  const strikes = { Japanese: { left: 4, zones: ['19 Sea Zone', '6 Sea Zone', '35 Sea Zone'], atBattles: true } };
+  const board = { '6 Sea Zone': { sea: true, units: { Americans: { destroyer: 1, transport: 1 } } }, '19 Sea Zone': { sea: true, units: { Americans: { submarine: 2 } } }, '35 Sea Zone': { sea: true, units: { Americans: { carrier: 1 }, British: { cruiser: 1 } } }, '26 Sea Zone': { sea: true, units: { Americans: { battleship: 3 } } } };
+  const words = { name: (p) => ({ Japanese: 'Japan' }[p]), place: (t) => t.replace(' Sea Zone', '') };
+  assert.equal(strikeWords(q, strikes, war, board, words), 'Japan has 4 kamikaze strikes left. It may use them on your warships in 6 or 35 before the battles, if you attack there or land from there.');
+  assert.equal(strikeWords(q, { Japanese: { ...strikes.Japanese, left: 1, atBattles: false } }, war, board, words), 'Japan has 1 kamikaze strike left. It may use it on your warships in 6 or 35 before the battles.');
+  assert.equal(strikeWords(q, { Japanese: { ...strikes.Japanese, left: 0 } }, war, board, words), null);
+  assert.equal(strikeWords(q, strikes, [], board, words), null, 'not at war with Japan');
+  assert.equal(strikeWords({ ...q, seat: 'British' }, strikes, war, { '19 Sea Zone': board['19 Sea Zone'] }, words), null, 'submarines and transports are no targets');
+  assert.equal(strikeWords({ ...q, phase: 'noncombat' }, strikes, war, board, words), null);
+  assert.equal(strikeWords(q, undefined, war, board, words), null);
+});
+
+test('troops sent into a friendly neutral are told that it becomes theirs; planes alone are not', () => {
+  const lines = [{ key: 'infantry', type: 'infantry', count: 2 }, { key: 'fighter', type: 'fighter', count: 1 }], entry = { takes: [] };
+  const view = (counts, more = {}) => dropView({ spot: { battle: false, takes: [], load: false, unload: false, group: null, parts: { infantry: entry, fighter: entry }, landing: [] }, there: 'Bulgaria', attack: false, lines, counts, keys: ['infantry', 'fighter'],
+    name: pieceName, word: (t, n) => `${n > 1 ? 'x' : ''}${t}`, joins: true, ...more }).joins;
+  assert.equal(view({ infantry: 1, fighter: 1 }), 'Bulgaria becomes yours as they arrive.');
+  assert.equal(view({ infantry: 0, fighter: 1 }), '');
+  assert.equal(view({ infantry: 1 }, { joins: false }), '');
+});

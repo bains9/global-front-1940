@@ -141,6 +141,7 @@ details.play-income > .section { gap: 4px; }
 .play-top .play-strip { display: contents; }
 .play-top .phasebar span { font-size: inherit; }
 .play-top .stat b { text-transform: none; letter-spacing: 0; }
+.play-top .stat small span { color: inherit; font-size: inherit; } /* a part of a name that a phone leaves out reads like the rest of it */
 .play-top > b, .play-top #who, .play-top #where { white-space: nowrap; }
 /* This bar carries more than the original's (the site's name, the way home, who is signed in), so it gives way sooner:
    first who is signed in, then the phases that are not being played, then the site's name (the rules' name is on the map).

@@ -470,3 +470,14 @@ export function takeEvents(held, state, asked) {
   if (asked !== held.next || (state.eventsFrom ?? asked) < held.next) return held;
   return { events: [...held.events, ...(state.events ?? [])].slice(-MOST_EVENTS), next: state.eventsNext };
 }
+
+/**
+ * The places a player's landings set out for from one sea in the attack moves of its turn now: where nobody lands if
+ * the sea battle there is not won. `moved`, `steps`: the record's (newRecord); `isSea(name)`: whether a place is sea.
+ */
+export function landingsFrom(moved, steps, player, sea, isSea) {
+  const i = (steps ?? []).findLastIndex((s) => s.player === player && kindOfStep(s.step) === 'combat');
+  if (i < 0) return [];
+  const from = steps[i].at, to = steps[i + 1]?.at ?? Infinity;
+  return [...new Set((moved ?? []).filter((m) => m.at >= from && m.at < to && m.from === sea && !isSea(m.to)).map((m) => m.to))];
+}

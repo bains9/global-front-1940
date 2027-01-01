@@ -573,3 +573,16 @@ test('what this person has not seen yet: the turns after where they last looked,
   // everything seen: nothing
   assert.deepEqual(sinceSeen(round1, ['Germans'], ROUND1).turns, []);
 });
+
+// ---- where nobody lands because the sea battle before it was not won (the original's `landingsOff`, js/atrisk.js)
+import { landingsFrom } from '../public/play/story.mjs';
+test('the landings that set out from a sea are found in the record of this turn\'s attack moves', () => {
+  const steps = [{ at: 0, round: 1, player: 'Americans', step: 'americansCombatMove' }, { at: 5, round: 1, player: 'Americans', step: 'americansBattle' }, { at: 20, round: 2, player: 'Americans', step: 'americansPurchase' },
+    { at: 21, round: 2, player: 'Americans', step: 'americansCombatMove' }, { at: 30, round: 2, player: 'Americans', step: 'americansBattle' }];
+  const isSea = (name) => /Sea Zone/.test(name);
+  const moved = [{ at: 1, from: '6 Sea Zone', to: 'Korea' }, { at: 22, from: '26 Sea Zone', to: '6 Sea Zone' }, { at: 23, from: '6 Sea Zone', to: 'Japan' }, { at: 24, from: '6 Sea Zone', to: 'Japan' }, { at: 25, from: '19 Sea Zone', to: 'Shantung' }, { at: 31, from: '6 Sea Zone', to: 'Korea' }];
+  assert.deepEqual(landingsFrom(moved, steps, 'Americans', '6 Sea Zone', isSea), ['Japan'], 'this turn\'s, each place once; not the last turn\'s, nor a move after the attack moves');
+  assert.deepEqual(landingsFrom(moved, steps, 'Americans', '26 Sea Zone', isSea), [], 'a sailing is no landing');
+  assert.deepEqual(landingsFrom(moved, steps, 'Japanese', '6 Sea Zone', isSea), []);
+  assert.deepEqual(landingsFrom(undefined, undefined, 'Americans', '6 Sea Zone', isSea), []);
+});

@@ -10,20 +10,20 @@ import { Board, SKINS } from '/js/board.js';
 import { loadPieces } from '/js/pieces.js';
 import { h, clear, stepper, unitIcon, emblem, ask, plural, toast } from '/js/ui.js';
 import { getRules, victoryStatus } from '/engine/index.js';
-import { newGame, addUnit, seatCarriers, landStatus, canalHolder } from '/engine/state.js';
+import { newGame, addUnit, seatCarriers, setWar, landStatus, canalHolder } from '/engine/state.js';
 import { isSeaZone, zoneName, zone as mapZone, canals } from '/engine/map.js';
 import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead } from './logic.mjs';
-import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf } from './story.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead, strikeWords } from './logic.mjs';
+import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf, landingsFrom } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
 import { createPlan } from './plan.js';
 import { HowMany } from '/js/howmany.js';
 import { typeWord } from '/js/drag.js';
-import { battlesOfScenes } from './battle.mjs';
+import { battlesOfScenes, drownedWords, verdictOf } from './battle.mjs';
 import { me as browser } from '/js/net.js';
 import { turnNews, sound, chime } from '/js/alert.js';
 import { follow, split } from '/js/follow.js';
@@ -35,7 +35,7 @@ import { tellUpdate, startOffline, canInstall, installGame } from '/js/install.j
 const RULES = { name: 'Global 1940 Balanced', by: 'TripleA\'s own rules file', blurb: 'This game is played by TripleA\'s own rules for Global 1940, in their Balanced version. The rule sets of the original game (Standard, Tournament, Bloodbath) are being moved over to this engine.' };
 const TOUCHY = matchMedia('(hover: none)').matches; // a finger, not a mouse: things are tapped, not dragged from the panel
 const CLICK = TOUCHY ? 'tap' : 'click', CLICKS = TOUCHY ? 'Tap' : 'Click'; // what is done to a thing on this screen, in words
-const engine = { newGame, addUnit, seatCarriers, isSeaZone };
+const engine = { newGame, addUnit, seatCarriers, setWar, isSeaZone };
 const FACILITY = { factory_minor: ['factory-minor', 'Minor factory'], factory_major: ['factory-major', 'Major factory'], factory_upgrade: ['factory-major', 'Factory upgrade'], airfield: ['airbase', 'Air base'], harbour: ['navalbase', 'Naval base'] };
 const HEAD = { purchase: 'Buy units', combat: 'Move to attack', noncombat: 'Move without fighting', losses: 'Choose losses', place: 'Place new units', research: 'Research', politics: 'War and peace',
   battle: 'Choose a battle', retreat: 'Fight on or fall back', confirm: 'Yes or no', pickPlace: 'Choose a place', pickUnits: 'Choose units' };
@@ -155,10 +155,17 @@ const fight = createScene({ host: document.getElementById('host'), R, POWER, UNI
   mine: (player) => holder(player).mine, turn: () => raw?.step?.player ?? null,
   events: () => fights.events, question: () => (running && !waking && mineNow() ? raw.question : null), busy: () => acting,
   act: (answer, saying) => act(answer, saying), losing: () => (losing ??= { killed: {}, hit: [] }),
-  logic: { lossesChoice, lossesAnswerOf, lossesFit, retreatChoices }, thing: (type) => (FACILITY[type] ? { icon: FACILITY[type][0], name: FACILITY[type][1] } : null), redraw: () => render() });
+  failed: (b) => failedWords(b), logic: { lossesChoice, lossesAnswerOf, lossesFit, retreatChoices }, thing: (type) => (FACILITY[type] ? { icon: FACILITY[type][0], name: FACILITY[type][1] } : null), redraw: () => render() });
 // The card over the map before a battle (plan.js): who would face whom where the person has moved units in, and the
 // odds; and the same card for each battle when there is a choice of which to fight next.
 const seaName = (name) => { const id = ourZone(name, names); return !!id && isSeaZone(id); };
+/** Whether a place is a neutral that leans to this person's side: it goes over to them when their troops walk in. */
+const leansHere = (zone) => { const owner = raw?.board?.[theirZone(zone, names)]?.owner, side = raw?.question && sideOfPlayer(raw.question.seat); return (owner === 'Neutral_Axis' && side === 'axis') || (owner === 'Neutral_Allies' && side === 'allies'); };
+/** What else the end of a battle means: the units that went down with their ships, and where nobody lands because the sea was not won. */
+function failedWords(b) {
+  const off = seaName(b.at) && ['defender', 'retreat'].includes(verdictOf(b)) ? landingsFrom(rec.moved, rec.steps, b.attacker, b.at, seaName) : [];
+  return [...drownedWords(b, cardWords.unit), ...(off.length ? [`Nobody lands in ${off.map(placeName).join(' or ')} from here.`] : [])];
+}
 /** The question on screen, if it is this person's attack moves. */
 const attackMoves = () => { const q = raw?.question; return running && !waking && !play && q?.kind === 'move' && q.phase === 'combat' && mineNow() ? q : null; };
 /** The places those moves attack, as the engine names them: units of the other side stand where this seat's have gone. */
@@ -221,8 +228,8 @@ function renderDrop() {
   // fighters may fly with a raid as its escort where planes could rise to meet it: with the bombers, or alone for a raid another move sends
   const escorts = attack && linesOf(raw.board, sel.name, q.seat).some((l) => (sel.counts[l.key] ?? 0) > 0 && spot.parts[l.key]?.escort);
   const view = dropView({ spot, there: zoneName(d.to), attack, lines: linesOf(raw.board, sel.name, q.seat), counts: sel.counts, keys: d.keys, name: pieceName, word: unitWord, raid: !!extra.raid,
-    way: wayNow(spot), place: placeName, defenders: attack ? standingAgainst(raw.board, theirZone(d.to, names), q.seat, (other) => !!side && sideOf(powerOf(other)) === side) : null });
-  howMany.show({ ...view, rows: view.rows.map((r) => ({ ...r, icon: pieceIcon(r.type, power) })), behind: '',
+    way: wayNow(spot), place: placeName, defenders: attack ? standingAgainst(raw.board, theirZone(d.to, names), q.seat, (other) => !!side && sideOf(powerOf(other)) === side) : null, joins: leansHere(d.to) });
+  howMany.show({ ...view, note: [view.joins, view.note].filter(Boolean).join(' '), rows: view.rows.map((r) => ({ ...r, icon: pieceIcon(r.type, power) })), behind: '',
     raid: d.raids.length ? { on: !!extra.raid, text: `Bomb its ${d.raids[0].label.toLowerCase()} instead${escorts ? ', fighters as escorts' : ''}` }
       : escorts ? { on: !!extra.raid, text: 'Fly as escort to a bombing raid there instead' } : null });
   placeDrop();
@@ -1617,6 +1624,8 @@ function movePanel(q) {
   if (planned.length && !target) out.push(h('div.play-rows', { role: 'group', 'aria-label': 'Battles planned' }, planned.map((name) => h('button.btn', { 'aria-pressed': String(plan.at === name),
     on: { click: () => { const id = ourZone(name, names); if (id) board.bringIntoView(id); if (plan.at === name) plan.close(); else plan.look(name); render(); } } }, `Battle planned in ${placeName(name)}: ${plan.at === name ? 'hide' : 'show'} the odds`))));
   // the raids planned so far: no card and no odds, for the bombers fight nobody on the ground
+  const strike = strikeWords(q, raw.strikes, raw.war, raw.board, { name: powerName, place: placeName });
+  if (strike) out.push(h('div.note', strike));
   const raids = attack && !target ? raidsNow() : [];
   if (raids.length) out.push(h('p.play-small', `Bombing raid planned on ${raids.map(placeName).join(' and on ')}. The bombers bomb; they do not fight the units there.`));
   const done = () => (attack ? endPhase(q, 'End your attack moves? The battles are fought next.', 'Fight the battles', 'Ending the phase…') : endPhase(q, 'End your moves?', 'End moves', 'Ending the phase…'));
@@ -1645,7 +1654,7 @@ function orderCard(q, spot, all) {
   const send = () => act(orders, sending(spot, orders, there));
   sendTarget = orders.length ? send : null;
   // a landing across the sea: its orders in words, the sea to land from where there is a choice, the sea battle that comes first
-  const sea = extra.raid ? null : dropView({ spot, there, attack, lines: all, counts: sel.counts, keys: Object.keys(going), name: pieceName, word: unitWord, way: wayNow(spot), place: placeName });
+  const sea = extra.raid ? null : dropView({ spot, there, attack, lines: all, counts: sel.counts, keys: Object.keys(going), name: pieceName, word: unitWord, way: wayNow(spot), place: placeName, joins: leansHere(target) });
   const mine = stackOf(raw.board, theirZone(target, names), q.seat).length > 0;
   const choose = (label, key, choices, none) => h('label.play-pick', label, ' ',
     h('select', { on: { change: (e) => { extra = { ...extra, [key]: e.target.value || null }; render(); } } }, [[none, '']].concat(choices.map((c) => [c.label, c[key]])).map(([text, value]) => h('option', { value, selected: (extra[key] ?? '') === value }, text))));
@@ -1656,6 +1665,7 @@ function orderCard(q, spot, all) {
     sea?.steps ? h('p.play-small', `${sea.steps.map((step, i) => (i ? step[0].toLowerCase() + step.slice(1) : step)).join(', then ')}.`) : null,
     sea?.ways ? h('label.play-pick', 'Land from: ', h('select', { on: { change: (e) => { extra = { ...extra, way: e.target.value }; render(); } } }, sea.ways.list.map((w) => h('option', { value: w.key, selected: w.key === sea.ways.on }, w.name)))) : null,
     sea?.warn ? h('p.play-small', sea.warn) : null,
+    sea?.joins ? h('p', sea.joins) : null,
     raids.length ? choose('Bombers:', 'raid', raids.map((r) => ({ ...r, label: `bomb the ${r.label.toLowerCase()}` })), 'fight, do not bomb') : null,
     escort ? h('label.play-check', h('input', { type: 'checkbox', checked: !!extra.raid, on: { change: (e) => { extra = { ...extra, raid: e.target.checked ? true : null }; render(); } } }), ' Fly as escort to a bombing raid there') : null,
     escorting ? h('p.play-small', 'Escorts fight only the planes that rise to meet the raid.') : null,

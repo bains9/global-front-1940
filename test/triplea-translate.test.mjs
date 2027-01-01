@@ -7,13 +7,15 @@ import { readFileSync } from 'node:fs';
 import '../public/engine/board.js';
 import { SETUP } from '../public/engine/board.js';
 import { newGame } from '../public/engine/index.js';
-import { addUnit, seatCarriers } from '../public/engine/state.js';
+import { addUnit, seatCarriers, setWar, atWar } from '../public/engine/state.js';
+import { kamikazesLeft } from '../public/engine/combat.js';
+import { seaMarks } from '../public/js/board.js';
 import { zoneIds, isSeaZone } from '../public/engine/map.js';
 import { toOurs, phaseOf, theirUnit, ourUnit, theirPower, theirZone, ourZone, POWER, UNIT } from '../public/play/translate.mjs';
 
 const names = JSON.parse(readFileSync(new URL('../public/play/names.json', import.meta.url), 'utf8'));
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
-const engine = { newGame, addUnit, seatCarriers, isSeaZone };
+const engine = { newGame, addUnit, seatCarriers, setWar, isSeaZone };
 const counts = (zone) => { const c = {}; for (const u of zone.units) c[`${u.owner} ${u.type}`] = (c[`${u.owner} ${u.type}`] ?? 0) + 1; return c; };
 
 test('the start position translates with nothing unknown', () => {
@@ -162,4 +164,33 @@ test('Britain\'s place step, which the rules file names apart, is the place phas
   assert.equal(phaseOf({ phase: 'placeNoAirCheck', name: 'britishNoAirCheckPlace' }), 'place');
   assert.equal(phaseOf({ phase: 'place', name: 'germansPlace' }), 'place');
   assert.equal(phaseOf({ phase: 'placeBid', name: 'britishBidPlace' }), null, 'placing a bid before the game is no phase of a turn');
+});
+
+// ---- the map's sea symbols: a convoy zone says whose income enemy ships there threaten, which hangs on who is at war;
+// a kamikaze zone says how many strikes Japan has left. Both were drawn from the wars and strikes of a new game.
+test('the wars are the engine\'s: the map\'s game is at war with whom the engine says, and nobody else', () => {
+  const war = [['Americans', 'Japanese'], ['Germans', 'UK_Pacific'], ['British', 'Germans'], ['Germans', 'Neutral_Allies'], ['Pirates', 'Russians'], ['Dutch', 'Germans']];
+  const { game } = toOurs({ ...start, war }, names, engine);
+  assert.equal(atWar(game, 'usa', 'japan'), true);
+  assert.equal(atWar(game, 'germany', 'uk'), true, 'either of Britain\'s two players is Britain');
+  assert.equal(atWar(game, 'germany', 'france'), false, 'a war of a new game that the engine does not have is not kept');
+  assert.equal(game.war.length, 2, 'each pair once; neutrals, pirates and the Dutch are none of ours');
+  const before = toOurs(start, names, engine).game;
+  assert.equal(atWar(before, 'germany', 'france'), true, 'an engine that does not say leaves our own start');
+});
+
+test('a convoy symbol says whose income is threatened by the wars of now', () => {
+  // a Japanese destroyer off the American west coast, before and after the two go to war
+  const zone = Object.keys(names).find((n) => names[n] === 'sz10'), board = { ...start.board, [zone]: { ...start.board[zone], sea: true, units: { Japanese: { destroyer: 1 } } } };
+  const raided = (war) => seaMarks(toOurs({ ...start, board, war }, names, engine).game).get('sz10').find((m) => m.kind === 'convoy').raided;
+  assert.deepEqual(raided([['Germans', 'British']]), []);
+  assert.deepEqual(raided([['Americans', 'Japanese']]), ['usa']);
+});
+
+test('a kamikaze symbol counts the strikes the engine says Japan has left', () => {
+  const left = (strikes) => kamikazesLeft(toOurs({ ...start, strikes }, names, engine).game);
+  assert.equal(left({ Japanese: { left: 4, zones: [], atBattles: true } }), 4);
+  assert.equal(left({ Japanese: { left: 0, zones: [], atBattles: true } }), 0);
+  assert.equal(left({}), 0, 'a game played without them has none');
+  assert.equal(left(undefined), 6, 'an engine that does not say leaves our own start');
 });

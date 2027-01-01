@@ -219,6 +219,7 @@ export function placedMarks(made, { zone, unit, name, owner }) {
   }));
 }
 
+const TROOPS = new Set(['infantry', 'marine', 'artillery', 'mech_infantry', 'armour']); // land units that take land: not the guns
 /** The kinds that are land units: a landing across the sea is theirs alone. */
 const LAND = new Set(['infantry', 'marine', 'artillery', 'mech_infantry', 'armour', 'aaGun']);
 
@@ -380,7 +381,7 @@ export function standingAgainst(board, name, seat, friend = () => false) {
  * `place` names a sea; `steps` are its orders in words, `ways` the seas to land from when there is a choice
  * ({ on, list: [{ key, name }] }), `warn` the sea battle that comes first. Null, null and '' for any other move.
  */
-export function dropView({ spot, there, attack, lines, counts, keys, name, word, defenders = null, raid = false, way = null, place = (n) => n }) {
+export function dropView({ spot, there, attack, lines, counts, keys, name, word, defenders = null, raid = false, way = null, place = (n) => n, joins = false }) {
   const over = keys.some((key) => lines.some((l) => l.key === key && crosses(spot, l))) ? wayTo(spot, way) : null; // the way over the sea, when the box is for a landing
   const going = goingTo(spot, lines, counts, way), beside = tanksThrough(spot, lines, counts);
   if (raid) for (const l of lines) if (!inRaid(spot, l)) delete going[l.key];
@@ -406,7 +407,9 @@ export function dropView({ spot, there, attack, lines, counts, keys, name, word,
   const steps = over ? [over.load ? `Load onto ${fleet} in ${place(over.load)}` : '', over.steps > 0 ? `Sail ${over.load ? '' : `${fleet} `}to ${place(over.sea)}` : '', `Land in ${there}`].filter(Boolean) : null;
   const ways = over && spot.landing.length > 1 ? { on: over.sea, list: spot.landing.map((w) => ({ key: w.sea, name: place(w.sea) })) } : null;
   const warn = over?.fight ? `The sea battle in ${place(over.sea)} comes first: they land only if you win it.` : '';
-  return { kind, title, against, order, rows, note, steps, ways, warn };
+  // a neutral that leans to this side goes over to whoever's troops walk in, at once (the engine's own rule); planes alone do not win it
+  const joined = joins && !attack && Object.keys(by).some((type) => TROOPS.has(type) && by[type] > 0) ? `${there} becomes yours as they arrive.` : '';
+  return { kind, title, against, order, rows, note, steps, ways, warn, joins: joined };
 }
 
 const byType = (question) => { const kinds = {}; for (const u of question.from) (kinds[u.type] ??= []).push(u.id); return kinds; };
@@ -715,6 +718,22 @@ export const atWar = (war, a, b) => (war ?? []).some(([x, y]) => (x === a && y =
 export function politicsHead({ peace, others }) {
   if (others.length || peace.some((r) => r.action)) return 'You may do one of these now, or go on. It cannot be taken back.';
   return peace.length ? 'You cannot declare war on anybody yet. Go on to the moves.' : 'There is nothing to declare now. Go on to the moves.';
+}
+
+const TARGETS = ['destroyer', 'cruiser', 'carrier', 'battleship']; // surface warships: what a strike may be aimed at
+/**
+ * What a person making attack moves is told of strikes at their warships (the original's kamikazeNote), or null.
+ * @param strikes  the engine's: { player: { left, zones, atBattles } }
+ * @param words    { name(player), place(name) }
+ */
+export function strikeWords(q, strikes, war, board, { name, place }) {
+  if (q?.kind !== 'move' || q.phase !== 'combat') return null;
+  for (const [player, s] of Object.entries(strikes ?? {})) {
+    if (!s.left || !atWar(war, q.seat, player)) continue;
+    const at = s.zones.filter((z) => TARGETS.some((type) => (board?.[z]?.units?.[q.seat]?.[type] ?? 0) > 0)).map(place).sort((a, b) => a.localeCompare(b, 'en', { numeric: true }));
+    if (at.length) return `${name(player)} has ${s.left} kamikaze strike${s.left === 1 ? '' : 's'} left. It may use ${s.left === 1 ? 'it' : 'them'} on your warships in ${at.length > 1 ? `${at.slice(0, -1).join(', ')} or ${at.at(-1)}` : at[0]} before the battles${s.atBattles ? ', if you attack there or land from there' : ''}.`;
+  }
+  return null;
 }
 
 /** Whether a player is at war with nobody of the other side (the original's `lonely`). False when the wars are not known. */

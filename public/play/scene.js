@@ -37,9 +37,10 @@ export const blades = () => h('div.badge', s('svg', { viewBox: '-14 -14 28 28', 
  * @param losing    () => the page's choice of losses: { killed: { type: n }, hit: [ids] }
  * @param logic     { lossesChoice, lossesAnswerOf, lossesFit, retreatChoices } (logic.mjs)
  * @param thing     (type) => { icon, name } for something a raid bombs (a factory, a base), or null
+ * @param failed    (battle) => what else its end means, in words: cargo gone down with its ships, landings that do not happen
  * @param redraw    () => draws the page again
  */
-export function createScene({ host, R, POWER, UNIT, powerName, placeName, isSea, holds, mine, turn, events, question, busy, act, losing, logic, thing = () => null, redraw }) {
+export function createScene({ host, R, POWER, UNIT, powerName, placeName, isSea, holds, mine, turn, events, question, busy, act, losing, logic, thing = () => null, failed = () => [], redraw }) {
   const box = host.appendChild(h('div.scene', { hidden: true }));
   let watch = null;           // the battle on screen: { id, round: the round shown, shown: { round, throw } thrown up to, roll: the throw in the air, rested: when all of it had been shown, to its end (0: not yet) }
   let queue = [];             // battles with something new to show, in the order they are shown
@@ -231,7 +232,7 @@ export function createScene({ host, R, POWER, UNIT, powerName, placeName, isSea,
       actions.push(onward(next));
     }
 
-    const lost = lostTally(due ? null : lostIn(b, i), over);
+    const lost = lostTally(due ? null : lostIn(b, i), over), sad = over ? failed(b) : [];
 
     return h('div.scene-card', { role: 'dialog', 'aria-label': `${kind}: ${placeName(b.at)}` },
       h('header.scene-head', blades(),
@@ -241,7 +242,7 @@ export function createScene({ host, R, POWER, UNIT, powerName, placeName, isSea,
         h('div.fheads', head('att', [POWER[b.attacker] ?? null], powerName(b.attacker)), h('div.fmid', h('span.vs', 'vs')), head('def', defOwners.length ? defOwners : [null], defName)),
         faceRows(battleRows(att, def), { R, due, extra: due || !loss ? null : loss.pick }),
         earlier.length ? h('ul.earlier', earlier) : null),
-      h('footer.scene-foot', h('div.status', status, loss?.ships ?? null, lost), h('div.actions', actions), diceTick()));
+      h('footer.scene-foot', h('div.status', status, loss?.ships ?? null, lost, sad.length ? h('p.failed', sad.join(' ')) : null), h('div.actions', actions), diceTick()));
   }
 
   /** The button that leaves a battle that is done with: on to the next that waits, or back to the map. */

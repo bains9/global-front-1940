@@ -45,7 +45,7 @@ export function phaseOf(step) {
  * @returns { game, unknown, missing }: a state Board.render can draw; every territory or piece name that has no match
  *          (each once); and the zones of ours that this state has no territory for (the rules file does not have them)
  */
-export function toOurs(state, names, { newGame, addUnit, seatCarriers, isSeaZone }) {
+export function toOurs(state, names, { newGame, addUnit, seatCarriers, setWar, isSeaZone }) {
   const game = newGame({ rules: 'standard', setup: [] });
   const unknown = new Set(), seen = new Set();
   for (const [name, theirs] of Object.entries(state.board ?? {})) {
@@ -84,6 +84,13 @@ export function toOurs(state, names, { newGame, addUnit, seatCarriers, isSeaZone
     if (!power || !game.powers[power]) continue;
     if (name === 'UK_Pacific') { if (game.powers.uk.pacific) game.powers.uk.pacific.pus = pus; } else game.powers[power].pus = pus;
   }
+  // Who is at war, and the strikes Japan has left: the map's sea symbols hang on both (js/board.js seaMarks). An engine
+  // that does not say leaves those of a new game.
+  if (state.war) {
+    game.war = [];
+    for (const [a, b] of state.war) if (POWER[a] && POWER[b] && POWER[a] !== POWER[b]) setWar(game, POWER[a], POWER[b]);
+  }
+  if (state.strikes) game.kamikazes = state.strikes.Japanese?.left ?? 0;
   game.round = state.step?.round ?? 1;
   const turn = game.order.indexOf(POWER[state.step?.player]);
   if (turn >= 0) game.turn = turn;

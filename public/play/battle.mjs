@@ -51,7 +51,7 @@ export function battleOf(events, id) {
       // shown again when a game is carried on inside a battle: the same battle, and the steps told with it are no new round
       if (b) again = true;
       else b = { id, at: e.at, type: e.type, attacker: e.attacker, defender: e.defender, fromTheSea: !!e.fromTheSea, offshore: (e.lines?.offshore ?? []).map((l) => ({ ...l })), rounds: [], now: null, end: null, retreat: null, fled: false,
-        targets: e.targets ? e.targets.map((t) => ({ ...t })) : null, damage: null, cost: 0 };
+        targets: e.targets ? e.targets.map((t) => ({ ...t })) : null, damage: null, cost: 0, drowned: [] };
       cur = sides(e.lines);
     } else if (!b) continue;
     else if (e.what === 'lines') cur = sides(e);
@@ -64,6 +64,15 @@ export function battleOf(events, id) {
       const r = open();
       for (const u of e.damaged ?? []) r.hurt[sideOf(b, u.owner)].push({ id: u.id, owner: u.owner, type: u.type });
       for (const u of e.killed ?? []) r.lost[sideOf(b, u.owner)].push({ id: u.id, owner: u.owner, type: u.type });
+      if (e.cargo?.length) b.drowned.push({ ships: (e.killed ?? []).map((u) => u.type), units: e.cargo.map((u) => u.type) });
+    } else if (e.what === 'dead' && e.units?.length) {
+      // transports caught with no warship are told as dead alone, with no die thrown; whoever was told as killed is told here again
+      const had = new Set(b.rounds.flatMap((r) => [...r.lost.att, ...r.lost.def]).map((u) => u.id)), fresh = e.units.filter((u) => !had.has(u.id));
+      if (fresh.length) {
+        const r = b.rounds.at(-1) ?? open();
+        for (const u of fresh) r.lost[sideOf(b, u.owner)].push({ id: u.id, owner: u.owner, type: u.type });
+        if (e.cargo?.length) b.drowned.push({ ships: fresh.map((u) => u.type), units: e.cargo.map((u) => u.type) });
+      }
     } else if (e.what === 'bombing') {
       // told once for each thing hit, with all the raid's dice each time: the dice are taken from the first
       b.cost += e.cost ?? 0;
@@ -217,6 +226,20 @@ export function lostIn(b, i) {
   const out = { att: {}, def: {} };
   for (const r of b.rounds.slice(0, i + 1)) for (const side of ['att', 'def']) for (const u of r.lost[side]) (out[side][u.owner] ??= {})[u.type] = (out[side][u.owner][u.type] ?? 0) + 1;
   return out;
+}
+
+const SHIPS = new Set(['transport', 'submarine', 'destroyer', 'cruiser', 'carrier', 'battleship']), FLYING = new Set(['fighter', 'tactical_bomber', 'bomber']);
+/**
+ * What went down with the ships it was on, in words, over all of a battle's rounds: [] or one line (the original's
+ * `drowned`). The engine tells it apart from the losses: it fought in no line. `unit(kind, n)`: "2 Tanks".
+ */
+export function drownedWords(b, unit) {
+  const by = {};
+  for (const d of b.drowned ?? []) for (const type of d.units) by[type] = (by[type] ?? 0) + 1;
+  const said = Object.entries(by).map(([type, n]) => unit(type, n));
+  if (!said.length) return [];
+  const planes = Object.keys(by).some((type) => FLYING.has(type)), ships = b.drowned.flatMap((d) => d.ships).filter((type) => (planes ? SHIPS.has(type) : type === 'transport')).length;
+  return [`${said.length > 1 ? `${said.slice(0, -1).join(', ')} and ${said.at(-1)}` : said[0]} went down with the ${planes ? 'ship' : 'transport'}${ships > 1 ? 's' : ''}.`];
 }
 
 /** Where a battle's throws end, as throwQueue counts them: { round, throw }. */

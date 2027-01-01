@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { battleOf, battlesIn, battleLines, throwQueue, hitsOf, verdictOf, lostIn, endOf, spread, battlesOfScenes, previewLines, screenOf, raidView } from '../public/play/battle.mjs';
+import { battleOf, battlesIn, battleLines, throwQueue, hitsOf, verdictOf, lostIn, endOf, spread, battlesOfScenes, previewLines, screenOf, raidView, drownedWords } from '../public/play/battle.mjs';
 import { battleRows } from '../public/js/dice.js';
 
 const { events, named } = JSON.parse(readFileSync(new URL('./fixtures/triplea-battles.json', import.meta.url), 'utf8'));
@@ -386,4 +386,30 @@ test('every bomber shot down: no bombs fall', () => {
     { n: 7, battle: id, what: 'end', text: 'Bombing raid does no damage', damage: [] }];
   const v = raidView(battleOf(all, id));
   assert.deepEqual([v.bombs.length, v.total, v.left, v.over], [0, 0, 0, true]);
+});
+
+// ---- what goes down with a ship (the original's `drowned`, js/atrisk.js): told apart from the units that fought
+test('units that go down with their ship are told in words, and stand in no line of the battle', () => {
+  const unit = (kind, n) => `${n} ${{ infantry: 'Infantry', armour: 'Tank', fighter: 'Fighter' }[kind]}${n > 1 && kind !== 'infantry' ? 's' : ''}`;
+  const ship = (id, owner = 'Japanese') => ({ id, type: 'transport', owner }), man = (id, type = 'infantry', owner = 'Japanese') => ({ id, type, owner });
+  const at = (events) => battleOf([{ n: 1, battle: 'x', what: 'start', at: '6 Sea Zone', type: 'normal', attacker: 'Americans', defender: 'Japanese', lines: { attacking: [], defending: [] } }, ...events.map((e, i) => ({ n: i + 2, battle: 'x', ...e }))], 'x');
+  const lost = (killed, cargo) => ({ what: 'losses', killed, damaged: [], ...(cargo && { cargo }) });
+  assert.deepEqual(drownedWords(at([lost([ship('s1')], [man('a'), man('b', 'armour')])]), unit), ['1 Infantry and 1 Tank went down with the transport.']);
+  assert.deepEqual(drownedWords(at([lost([ship('s1')], [man('a')]), lost([ship('s2')], [man('b'), man('c')])]), unit), ['3 Infantry went down with the transports.'], 'over all its rounds');
+  assert.deepEqual(drownedWords(at([lost([{ id: 'c', type: 'carrier', owner: 'Japanese' }], [man('f', 'fighter')])]), unit), ['1 Fighter went down with the ship.'], 'an ally\'s plane on a carrier');
+  assert.deepEqual(drownedWords(at([lost([ship('s1')])]), unit), []);
+  assert.deepEqual(lostIn(at([lost([ship('s1')], [man('a')])]), 0).def, { Japanese: { transport: 1 } }, 'the losses are the ships; the cargo is told beside them');
+});
+
+test('transports caught with no warship are lost though no die says so: the engine tells them only as dead', () => {
+  const start = { n: 1, battle: 'x', what: 'start', at: '106 Sea Zone', type: 'normal', attacker: 'Germans', defender: 'British', lines: { attacking: [{ owner: 'Germans', type: 'submarine', n: 2, v: 2 }], defending: [{ owner: 'British', type: 'transport', n: 1, v: 0 }] } };
+  const ship = { id: 's1', type: 'transport', owner: 'British' }, man = (id) => ({ id, type: 'infantry', owner: 'British' });
+  const b = battleOf([start, { n: 2, battle: 'x', what: 'dead', of: 'British', units: [ship], cargo: [man('a'), man('b')] }, { n: 3, battle: 'x', what: 'end', text: 'Germans win' }], 'x');
+  assert.deepEqual(lostIn(b, 0), { att: {}, def: { British: { transport: 1 } } });
+  assert.deepEqual(drownedWords(b, (kind, n) => `${n} ${kind}`), ['2 infantry went down with the transport.']);
+  // told as killed first and as dead after, a ship and its cargo are lost once
+  const twice = battleOf([start, { n: 2, battle: 'x', what: 'losses', killed: [ship], damaged: [], cargo: [man('a')] }, { n: 3, battle: 'x', what: 'dead', of: 'British', units: [ship], cargo: [man('a')] }], 'x');
+  assert.deepEqual(lostIn(twice, 0).def, { British: { transport: 1 } });
+  assert.deepEqual(drownedWords(twice, (kind, n) => `${n} ${kind}`), ['1 infantry went down with the transport.']);
+  assert.equal(battleOf([start, { n: 2, battle: 'x', what: 'dead', of: 'British', units: [] }], 'x').rounds.length, 0, 'nobody dead is no round');
 });
