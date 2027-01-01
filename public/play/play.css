@@ -153,3 +153,9 @@ details.play-income > .section { gap: 4px; }
 .play-top .menu-wrap { flex: none; }
 .play-top .menu { display: grid; }
 .play-top .menu button { font: inherit; font-size: 14px; }
+/* Seats in the middle of a game (play.js keptCard, waitCard; the cards are the original's .waiting, in app.css). */
+.play-main .waiting.kept { border-color: var(--brass); }
+.play-main .waiting .seat-acts { flex-wrap: wrap; }
+.play-main .waiting .play-give { display: inline-flex; gap: 6px; align-items: center; }
+.play-acts { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; }
+.play-acts .play-give { display: inline-flex; }

@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -882,7 +882,7 @@ function watchNews() {
   else { watching.snaps.push({ at, game }); if (watching.snaps.length > 24) watching.snaps.shift(); }
   const skip = watching.skipping || !follow.on;
   const zones = (places) => [...new Set(places.map((name) => ourZone(name, names)).filter(Boolean))];
-  for (const t of turnsPlayed(rec.moved, rec.steps, rec.lines, 0, watching.to, { key: (player) => powerOf(player) ?? player, over: !!raw.over })) {
+  for (const t of turnsPlayed(rec.moved, rec.steps, rec.lines, 0, watching.to, { key: (player) => powerOf(player) ?? player, over: !!raw.over, now: raw.step })) {
     watching.to = t.end;
     if (skip) { watching.since = t.end; continue; }
     if (!isBot(t.player)) continue;
@@ -945,7 +945,7 @@ function endWatch(quiet = false) {
   backToView();
   // whoever watched it all need not be told it again: the card opens only for what was not on the map
   if (!watching.skipped && card && watching.since <= card.from
-    && !turnsPlayed(rec.moved, rec.steps, rec.lines, 0, card.from, { key: (player) => powerOf(player) ?? player, over: !!raw?.over }).some((t) => !isBot(t.player) && !t.players.some((player) => holder(player).mine))) { card = null; markSeen(); }
+    && !turnsPlayed(rec.moved, rec.steps, rec.lines, 0, card.from, { key: (player) => powerOf(player) ?? player, over: !!raw?.over, now: raw?.step }).some((t) => !isBot(t.player) && !t.players.some((player) => holder(player).mine))) { card = null; markSeen(); }
   watching.skipped = false;
   releaseFights();
   render();
@@ -1042,7 +1042,7 @@ function render() {
   // Built first, then put on the page: a part that throws leaves the old panel standing and says so, never a blank one.
   let parts;
   // (in a game that has ended the place clicked is told right under the result: the map is there to be looked over)
-  try { parts = watched ? watchPanel() : [head(), note(), playBar(), raw?.over ? placeBox() : null, cardBox(), ...body(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), odd()].filter(Boolean); }
+  try { parts = watched ? watchPanel() : [head(), note(), keptCard(), playBar(), raw?.over ? placeBox() : null, cardBox(), ...body(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), odd()].filter(Boolean); }
   catch (e) { console.error(e); parts = [h('div.note.bad', { role: 'alert' }, 'This panel could not be drawn. The game is unharmed; it is tried again at the next look.')]; drawn = null; }
   // The whole panel is made anew, so what had the focus is found again: the same kind of control with the same words.
   const mark = (el) => `${el.tagName}|${el.id || el.getAttribute('aria-label') || el.textContent.slice(0, 60)}`;
@@ -1096,7 +1096,7 @@ function head() {
       h('p.play-small', 'The map stays as it ended: click any place to look it over.'));
   }
   const seat = q?.seat ?? step.player, hold = holder(seat);
-  const whose = `Round ${step.round} · ${powerName(seat)} · ${holderWords(hold.kind, hold.name)}${hold.mine && hold.kind === 'person' ? ' (you)' : ''}`;
+  const whose = `Round ${step.round} · ${powerName(seat)} · ${hold.open ? 'nobody yet' : holderWords(hold.kind, hold.name)}${hold.mine && hold.kind === 'person' ? ' (you)' : ''}`;
   if (!q) return h('div.play-head', h('h2', `${powerName(step.player)} is playing`), h('p.turn', whose));
   if (!hold.mine) return h('div.play-head', h('h2', hold.open ? `${powerName(seat)}'s seat is open` : hold.kind === 'person' ? `Waiting for ${hold.name}` : `${powerName(seat)} is playing`), h('p.turn', whose));
   return h('div.play-head', h('h2', q.kind === 'move' ? HEAD[q.phase] : HEAD[q.kind] ?? 'A question'), h('p.turn', whose));
@@ -1166,10 +1166,11 @@ function body() {
   if (!q) return [h('p.play-busy', 'Watch the map: its moves are drawn as it makes them.')];
   const hold = holder(q.seat);
   if (!hold.mine) {
+    const card = waitCard(); // in a game's room: an open seat to take, or a player who is away, with what can be done about it
+    if (card) return [card, seating && h('p.play-busy', seating)].filter(Boolean);
     if (hold.open) return [h('p', `Nobody holds ${powerName(q.seat)}'s seat. The game waits until someone takes it, under "Who sits where".`)];
     return [h('p', hold.kind === 'person' ? `${powerName(q.seat)} is ${hold.name}'s to play. The game waits for them.` : `${holderWords(hold.kind)} is answering for ${powerName(q.seat)}.`),
-      hold.kind === 'person' && h('p.play-small', inRoom ? 'If they are away, whoever made the game can let a computer play for them, under "Who sits where".'
-        : 'If they are away, the seat can be given to a computer player, or to you, under "Who sits where".')].filter(Boolean);
+      hold.kind === 'person' && !inRoom && h('p.play-small', 'If they are away, the seat can be given to a computer player, or to you, under "Who sits where".')].filter(Boolean);
   }
   const made = PANELS[q.kind];
   // A panel the page knows that fails to draw says so and offers nothing: the plain answer is for a kind of question
@@ -1215,23 +1216,64 @@ const seatPick = {}; // what each seat's list box is set to
  * let a computer play for someone who is away; and they take their seats back when they return. All of it is the room's
  * doing (as in the lobby), said to it over the line.
  */
+/** Says something about a seat to the room, and looks at the game again when the room has answered. */
+function seatSay(msg, saying) {
+  seating = saying; trouble = null; render();
+  line.say(msg).catch((e) => { trouble = { from: 'act', text: e.message }; }).finally(() => { seating = null; qid = null; refresh(); });
+}
+/** Our own computer players, which can take a person's seat in the middle of a game (TripleA's own keep theirs from the start). */
+const LEVELS = [['hard', 'Hard'], ['normal', 'Normal'], ['easy', 'Easy']];
+const namesOf = (ids) => { const names = ids.map((id) => POWERS[id].name); return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]; };
+/** The seats' news in a game's room (logic.mjs seatNews): what a computer keeps for this person, and the seat the game waits on. */
+const seatsNow = () => (inRoom && info.room?.seats && running && raw && !raw.over && !raw.failed
+  ? seatNews(info.room.seats, { order: SEAT_ROWS.map((r) => r.power), mover: powerOf(raw.question?.seat ?? raw.step?.player), isHost: !!info.room.isHost }) : { kept: [], waiting: null });
+/** A computer picked from a list, and the button that seats it once the person has said yes (the original asks the same). */
+function computerFor(power, label, question, msg, saying) {
+  const level = seatPick[power] ?? 'hard';
+  return h('span.play-give',
+    h('select', { 'aria-label': `Which computer: ${label}`, on: { change: (e) => { seatPick[power] = e.target.value; } } }, LEVELS.map(([value, text]) => h('option', { value, selected: value === level }, text))),
+    h('button.btn.small', { 'aria-label': label, on: { click: async () => { if (await ask(question, 'Hand over', 'Cancel')) seatSay({ ...msg, level: seatPick[power] ?? 'hard' }, saying); } } }, 'Let the computer play'));
+}
+/** For a player who was away: the seats the computer is keeping for them, and the way back in (the original's keptCard). */
+function keptCard() {
+  const { kept } = seatsNow();
+  if (!kept.length) return null;
+  return h('div.waiting.kept', { role: 'region', 'aria-label': 'Welcome back' },
+    h('div', h('b', 'Welcome back'), h('div.muted', `The computer has been playing ${namesOf(kept)} for you while you were away.`)),
+    h('button.btn.primary', { on: { click: () => seatSay({ t: 'back' }, 'Taking your seats back…') } }, `Take over ${namesOf(kept)}`));
+}
+/**
+ * The seat the game waits on, when it is not this person's to play (the original's waitingCard): an open seat anyone
+ * here may take, and the host may give to a computer; a player who is away, for whom the host may let a computer play.
+ */
+function waitCard() {
+  const w = seatsNow().waiting;
+  if (!w) return null;
+  const name = POWERS[w.power].name;
+  if (w.state === 'open') {
+    return h('div.waiting', h('div', h('b', `Nobody holds ${name}'s seat`), h('div.muted', 'The game waits until someone takes it.')),
+      h('div.seat-acts', h('button.btn.primary', { on: { click: () => seatSay({ t: 'claim', power: w.power }, `Taking ${name}'s seat…`) } }, `Play ${name}`),
+        w.give ? computerFor(w.power, `Let the computer play ${name}`, handOverAsk([name], null), { t: 'bot', power: w.power }, `Seating a computer for ${name}…`) : null));
+  }
+  if (w.state === 'away') {
+    return h('div.waiting', h('div', h('b', `${name} is ${w.name}'s to play`), h('div.muted', `${w.name} is away. The game waits: they pick up when they are back.`)),
+      w.standIn ? h('div.seat-acts', computerFor(w.power, `Let the computer play ${namesOf(w.theirs)} for ${w.name}`, handOverAsk(w.theirs.map((id) => POWERS[id].name), w.name), { t: 'standIn', power: w.power }, `Letting the computer play for ${w.name}…`))
+        : h('div.muted', 'Whoever made the game can let a computer play for them.'));
+  }
+  return null; // one who is here, or a computer: the panel's own line says so
+}
 function roomSeatsBox() {
   const seats = info.room?.seats;
   if (!seats || !raw || raw.over) return null;
-  const say = (msg, saying) => {
-    seating = saying; trouble = null; render();
-    line.say(msg).catch((e) => { trouble = { from: 'act', text: e.message }; }).finally(() => { seating = null; qid = null; refresh(); });
-  };
-  const LEVELS = [['hard', 'Hard'], ['normal', 'Normal'], ['easy', 'Easy']];
+  const say = seatSay;
   const rows = SEAT_ROWS.map(({ power }) => {
     const s = seats[power] ?? null, name = POWERS[power].name;
     const whose = !s ? 'Open' : s.bot ? `${s.name}${s.for ? `, for ${s.for}` : ''}` : `${s.name}${s.mine ? ' (you)' : ''}${s.online ? '' : ', away'}`;
-    const level = seatPick[power] ?? 'hard';
-    const control = !s ? h('button.btn.small', { 'aria-label': `Take ${name}'s seat`, on: { click: () => say({ t: 'claim', power }, `Taking ${name}'s seat…`) } }, 'Take this seat')
+    const theirs = s && !s.bot ? SEAT_ROWS.map((r) => r.power).filter((id) => seats[id] && !seats[id].bot && seats[id].player === s.player) : [];
+    const control = !s ? h('span.play-acts', h('button.btn.small', { 'aria-label': `Take ${name}'s seat`, on: { click: () => say({ t: 'claim', power }, `Taking ${name}'s seat…`) } }, 'Take this seat'),
+        info.room.isHost ? computerFor(power, `Let the computer play ${name}`, handOverAsk([name], null), { t: 'bot', power }, `Seating a computer for ${name}…`) : null)
       : s.bot && s.yours ? h('button.btn.small', { 'aria-label': `Take ${name} back from the computer`, on: { click: () => say({ t: 'back' }, 'Taking your seats back…') } }, 'Take it back')
-        : !s.bot && !s.mine && !s.online && info.room.isHost ? h('span.play-give',
-          h('select', { 'aria-label': `Which computer plays ${name} for ${s.name}`, on: { change: (e) => { seatPick[power] = e.target.value; } } }, LEVELS.map(([value, label]) => h('option', { value, selected: value === level }, label))),
-          h('button.btn.small', { 'aria-label': `Let the computer play ${name} for ${s.name}`, on: { click: () => say({ t: 'standIn', power, level }, `Letting the computer play for ${s.name}…`) } }, 'Let the computer play'))
+        : !s.bot && !s.mine && !s.online && info.room.isHost ? computerFor(power, `Let the computer play ${namesOf(theirs)} for ${s.name}`, handOverAsk(theirs.map((id) => POWERS[id].name), s.name), { t: 'standIn', power }, `Letting the computer play for ${s.name}…`)
           : null;
     return h('div.play-seat', h('span', name), h('span.play-small', whose), control);
   });

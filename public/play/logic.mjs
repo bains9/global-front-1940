@@ -453,6 +453,36 @@ export function turnOf(state, players) {
   return turn < 0 ? null : { round: state.step.round, turn, order: players, winner: state.over ? true : null };
 }
 /**
+ * What the panel says of seats while a game is played (the original's keptCard and waitingCard, js/game.js):
+ * { kept, waiting }.
+ *  - `kept`: the powers a computer is keeping for this person, in the order they play: they are taken back together;
+ *  - `waiting`: of the seat whose turn it is, unless it is this person's own to play:
+ *    { power, state, name, forWhom, theirs, take, give, standIn }
+ *      state    'open' nobody holds it, and the game waits; 'away' its player is not at the page; 'here' they are;
+ *               'computer' a computer's own seat; 'keeping' a computer plays it for someone (`forWhom`: their name, or 'you')
+ *      theirs   every seat that player holds: a computer takes them over together
+ *      take     anyone here may take an open seat;  give  the host may seat a computer on an open seat;
+ *      standIn  the host may let a computer play for one who is away
+ * @param seats  the room's seats by power, as it tells a page (null: open)
+ * @param order  our powers in the order they play;  mover  the power whose turn it is
+ */
+export function seatNews(seats, { order, mover, isHost }) {
+  if (!seats) return { kept: [], waiting: null };
+  const kept = order.filter((id) => seats[id]?.bot && seats[id].yours), s = mover ? seats[mover] ?? null : undefined;
+  if (s === undefined || s?.mine) return { kept, waiting: null };
+  const state = !s ? 'open' : s.bot ? (s.for ? 'keeping' : 'computer') : s.online ? 'here' : 'away';
+  return { kept, waiting: { power: mover, state, name: s?.name ?? null, forWhom: state === 'keeping' ? (s.yours ? 'you' : s.for) : null,
+    theirs: s && !s.bot ? order.filter((id) => seats[id] && !seats[id].bot && seats[id].player === s.player) : [],
+    take: state === 'open', give: state === 'open' && !!isHost, standIn: state === 'away' && !!isHost } };
+}
+/** What is asked before a computer is given a seat: for someone who is away (`who`), or on a seat nobody holds. The original's words. */
+export function handOverAsk(names, who) {
+  const all = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0];
+  return who ? `Let the computer play ${all} for ${who}?\n\nIt plays this turn at once, and every turn after it until ${who} takes over again. Its turns can't be undone.`
+    : `Let the computer play ${all}?\n\nNobody holds this seat. The computer plays this turn at once, and every turn after it. Its turns can't be undone.`;
+}
+
+/**
  * The menu's lines, in the original's order (js/game.js toggleMenu): [{ id, label, on?, radio? } | { rule: true }].
  * `on`: a switch, and whether it is on; `radio`: one of a set of which one is on (the map's looks). A part with nothing
  * in it leaves no rule behind.

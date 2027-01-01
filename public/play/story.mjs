@@ -132,12 +132,14 @@ const uniq = (xs) => [...new Set(xs)];
  *  - `sent`: the moves of its attack steps, `later`: its other moves, each { from, to, via, units };
  *  - `fights`: where a battle or a raid was fought; `took`: land that changed hands, [{ place, by, from }];
  *  - `own`: units it lost, `dead`: units of others that were lost; `placed`: [{ place, kind, n }].
- * A turn still being played is not told (nothing in the record says it is over, unless the game is: `over`), and
- * neither is one that began before `from`: it is never told in part.
+ * A turn still being played is not told, and neither is one that began before `from`: it is never told in part. A turn
+ * is over when the record has a later step, when the game is (`over`), or when the engine's own step (`now`: { round,
+ * player }) is another power's or another round's: the next power may have written nothing yet (a person who has not
+ * acted), and the record alone would not say.
  * @param moved  every move with its route, each with `at`, the index of its line in the whole record
  * @param lines  lines of the record, the first of them numbered `base`
  */
-export function turnsPlayed(moved, logSteps, lines, base, from, { key = (player) => player, over = false } = {}) {
+export function turnsPlayed(moved, logSteps, lines, base, from, { key = (player) => player, over = false, now = null } = {}) {
   const steps = logSteps ?? [], end = base + (lines?.length ?? 0), out = [];
   let i = 0;
   while (i < steps.length) {
@@ -146,7 +148,8 @@ export function turnsPlayed(moved, logSteps, lines, base, from, { key = (player)
     const who = key(first.player);
     let j = i;
     while (j < steps.length && steps[j].player && steps[j].round === first.round && key(steps[j].player) === who) j++;
-    const done = j < steps.length || over, stop = steps[j]?.at ?? end;
+    const gone = !!now && (now.round !== first.round || !now.player || key(now.player) !== who); // the engine has left this turn behind
+    const done = j < steps.length || over || gone, stop = steps[j]?.at ?? end;
     if (done && first.at >= from && first.at >= base) {
       const t = { round: first.round, player: first.player, players: uniq(steps.slice(i, j).map((s) => s.player)), at: first.at, end: stop, sent: [], later: [], fights: [], took: [], dead: 0, own: 0, placed: [] };
       for (let k = i; k < j; k++) {

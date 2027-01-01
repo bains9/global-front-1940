@@ -295,6 +295,24 @@ test('only turns that are over are told, and only from where the watcher stands'
   assert.deepEqual(turnsPlayed([], [], [], 0, 0), []);
 });
 
+test('a turn is over once the engine has gone on to another power, though that power has written nothing yet', () => {
+  // seen on this computer, 31 Dec: the Soviet computer's turn was not shown while the next power, a person, had not yet acted.
+  // The record up to the end of Russia's first turn, and nothing of Japan's (its buying is an open question):
+  const cut = 164, lines = record.log.slice(0, cut), steps = record.logSteps.filter((s) => s.at < cut);
+  const last = (opts) => turnsPlayed(record.moved, steps, lines, 0, 0, { ...oneBritain, ...opts }).at(-1);
+  assert.equal(last({}).player, 'Germans', 'by the record alone, Russia\'s turn is not known to be over');
+  assert.equal(last({ now: { round: 1, player: 'Russians' } }).player, 'Germans', 'nor while the engine is still at Russia');
+  const russia = last({ now: { round: 1, player: 'Japanese' } });
+  assert.deepEqual([russia.player, russia.at, russia.end], ['Russians', 131, 164], 'the engine is at Japan: Russia\'s turn is over, and ends where the record does');
+  assert.ok(russia.placed.length > 0);
+  // the engine at the next round's same power, and at no power at all (between rounds), also mean it is over
+  assert.equal(last({ now: { round: 2, player: 'Russians' } }).player, 'Russians');
+  assert.equal(last({ now: { round: 1, player: null } }).player, 'Russians');
+  // Britain's two players are one turn: the engine at the other half does not end it
+  const uk = 340, ukSteps = record.logSteps.filter((s) => s.at < uk);
+  assert.notEqual(turnsPlayed(record.moved, ukSteps, record.log.slice(0, uk), 0, 0, { ...oneBritain, now: { round: 1, player: 'UK_Pacific' } }).at(-1).player, 'British');
+});
+
 test('a watcher is shown two things of a turn: the attack as it sets out, then how it ended', () => {
   const turns = turnsPlayed(record.moved, record.logSteps, record.log, 0, 0, oneBritain);
   const place = (name) => name;

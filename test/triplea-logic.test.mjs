@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1307,4 +1307,44 @@ test('the menu lists what the original\'s does, with what is switched on marked'
   assert.deepEqual(bare.slice(0, 2), [{ id: 'skin:vintage', label: 'Vintage map', radio: true, on: true }, { id: 'skin:political', label: 'Political map', radio: true, on: false }], 'no rule stands first');
   assert.deepEqual(bare.filter((x) => x.id && !x.id.startsWith('skin:')).map((x) => `${x.id}:${x.on ?? ''}`), ['chime:true', 'dice:false', 'follow:false', 'home:']);
   assert.ok(!bare.some((x, i) => x.rule && bare[i + 1]?.rule), 'no two rules together');
+});
+
+// ---- seats in the middle of a game (the original's keptCard and waitingCard, js/game.js): the room's seats, as it tells a page
+const order9 = ['germany', 'ussr', 'japan', 'usa', 'china', 'uk', 'italy', 'anzac', 'france'];
+const room9 = { germany: { name: 'Par', mine: true, online: true, player: 0 }, ussr: null, japan: { name: 'Computer (Hard)', mine: false, online: true, bot: 'hard', for: 'Par', yours: true },
+  usa: { name: 'Computer (TripleA Fast)', mine: false, online: true, bot: 't-fast' }, china: { name: 'Computer (Normal)', mine: false, online: true, bot: 'normal', for: 'Bob', yours: false },
+  uk: { name: 'Bob', mine: false, online: false, player: 1 }, italy: { name: 'Computer (Hard)', mine: false, online: true, bot: 'hard', for: 'Par', yours: true },
+  anzac: { name: 'Bob', mine: false, online: false, player: 1 }, france: { name: 'Ann', mine: false, online: true, player: 2 } };
+
+test('a seat a computer keeps for this person is offered back, all of them together', () => {
+  assert.deepEqual(seatNews(room9, { order: order9, mover: 'germany', isHost: false }).kept, ['japan', 'italy']);
+  assert.deepEqual(seatNews({ ...room9, japan: null, italy: null }, { order: order9, mover: 'germany', isHost: false }).kept, []);
+  assert.deepEqual(seatNews(null, { order: order9, mover: 'germany', isHost: true }), { kept: [], waiting: null }, 'no room: nothing to say');
+});
+
+test('the seat whose turn it is: open for anyone to take, and the host may seat a computer', () => {
+  const open = { power: 'ussr', state: 'open', name: null, forWhom: null, theirs: [], take: true, give: false, standIn: false };
+  assert.deepEqual(seatNews(room9, { order: order9, mover: 'ussr', isHost: false }).waiting, open);
+  assert.deepEqual(seatNews(room9, { order: order9, mover: 'ussr', isHost: true }).waiting, { ...open, give: true });
+});
+
+test('the seat whose turn it is: its player is away, and the host may let a computer play all their seats', () => {
+  const away = { power: 'uk', state: 'away', name: 'Bob', forWhom: null, theirs: ['uk', 'anzac'], take: false, give: false, standIn: false };
+  assert.deepEqual(seatNews(room9, { order: order9, mover: 'uk', isHost: false }).waiting, away);
+  assert.deepEqual(seatNews(room9, { order: order9, mover: 'uk', isHost: true }).waiting, { ...away, standIn: true });
+  // one who is at the page is only waited for
+  assert.deepEqual(seatNews(room9, { order: order9, mover: 'france', isHost: true }).waiting, { power: 'france', state: 'here', name: 'Ann', forWhom: null, theirs: ['france'], take: false, give: false, standIn: false });
+});
+
+test('the seat whose turn it is: a computer\'s, its own or kept for someone; and nothing is said of one\'s own turn', () => {
+  assert.deepEqual(seatNews(room9, { order: order9, mover: 'usa', isHost: true }).waiting, { power: 'usa', state: 'computer', name: 'Computer (TripleA Fast)', forWhom: null, theirs: [], take: false, give: false, standIn: false });
+  assert.deepEqual(seatNews(room9, { order: order9, mover: 'china', isHost: true }).waiting, { power: 'china', state: 'keeping', name: 'Computer (Normal)', forWhom: 'Bob', theirs: [], take: false, give: false, standIn: false });
+  assert.equal(seatNews(room9, { order: order9, mover: 'japan', isHost: false }).waiting.forWhom, 'you', 'a seat kept for this person');
+  assert.equal(seatNews(room9, { order: order9, mover: 'germany', isHost: true }).waiting, null);
+  assert.equal(seatNews(room9, { order: order9, mover: null, isHost: true }).waiting, null);
+});
+
+test('handing a seat to a computer is asked first, in the original\'s words', () => {
+  assert.equal(handOverAsk(['United Kingdom', 'ANZAC'], 'Bob'), 'Let the computer play United Kingdom and ANZAC for Bob?\n\nIt plays this turn at once, and every turn after it until Bob takes over again. Its turns can\'t be undone.');
+  assert.equal(handOverAsk(['Soviet Union'], null), 'Let the computer play Soviet Union?\n\nNobody holds this seat. The computer plays this turn at once, and every turn after it. Its turns can\'t be undone.');
 });
