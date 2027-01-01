@@ -452,6 +452,22 @@ export function turnOf(state, players) {
   const player = state?.step?.player ?? null, turn = players.indexOf(player);
   return turn < 0 ? null : { round: state.step.round, turn, order: players, winner: state.over ? true : null };
 }
+// ---------------------------------------------------------------- chat (the original's, js/game.js renderFeed)
+const CHAT_KEPT = 200, CHAT_SHOWN = 120; // as many lines as the room keeps (src/room.js); as many as the original shows
+/** The chat after a word from the room: the whole of it on arriving (`chat`), then a line at a time (`line`). */
+export function takeChat(chat, m) {
+  if (Array.isArray(m?.chat)) return m.chat.slice(-CHAT_KEPT);
+  return m?.line ? [...chat, m.line].slice(-CHAT_KEPT) : chat;
+}
+/** The chat's lines for the panel: [{ key, who, text }], who with the power they play. `powerName(power)`: its name, or null. */
+export function chatLines(chat, powerName) {
+  return (chat ?? []).slice(-CHAT_SHOWN).map((l) => ({ key: `${l.at}|${l.name}|${l.text}`, who: `${l.name}${l.power && powerName(l.power) ? ` (${powerName(l.power)})` : ''}`, text: l.text }));
+}
+/** How many lines others have written since this person last had the chat open (`seenAt`: the time of the last line seen). */
+export const chatUnseen = (chat, seenAt, me) => (chat ?? []).filter((l) => l.at > seenAt && l.name !== me).length;
+/** The chat tab's words: "Chat", "Chat (4)", "Chat (4) · 2 new". */
+export const chatLabel = (n, unseen) => `Chat${n ? ` (${n})` : ''}${unseen ? ` · ${unseen} new` : ''}`;
+
 /**
  * What the banner over the map says of the connection (the original's "Connection lost. Reconnecting…", js/main.js),
  * or null when there is nothing to say. `lineDown`: the line to the room is down; `lookFailing`: looks at the game

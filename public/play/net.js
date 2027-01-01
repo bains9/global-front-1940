@@ -71,7 +71,7 @@ export function netFor(loc, { fetcher = (...a) => fetch(...a), token = () => nul
  * died without saying so (a laptop that slept), and is opened again. The same asking is how the room knows who is here.
  * @param onPoke    (state message) => …;  @param onStatus  ('open' | 'offline' | 'missing' | 'signin') => …
  */
-export function roomSocket({ game, token, name, onPoke = () => {}, onStatus = () => {}, loc = location, Socket = WebSocket, later = setTimeout }) {
+export function roomSocket({ game, token, name, onPoke = () => {}, onStatus = () => {}, onChat = () => {}, onError = () => {}, loc = location, Socket = WebSocket, later = setTimeout }) {
   const waiting = new Map(); // rid → { resolve, reject }
   let ws = null, rid = 0, tries = 0, closed = false, pinged = 0, heard = 0;
   let version = null, outdated = false; // the site's version as this page first heard it; it has since moved on
@@ -89,7 +89,9 @@ export function roomSocket({ game, token, name, onPoke = () => {}, onStatus = ()
         // the room says which version of the site it runs: a later one than this page was opened on is said once ('outdated')
         if (m.v) { version ??= m.v; if (m.v !== version && !outdated) { outdated = true; onStatus('outdated'); } }
       }
-      if (m?.t === 'error') { waiting.get(m.rid)?.reject(new Error(m.msg)); waiting.delete(m.rid); }
+      // (a refusal of something told, not asked, such as a chat message, has nobody waiting for it: it is passed on in the room's words)
+      if (m?.t === 'error') { const w = waiting.get(m.rid); if (w) { w.reject(new Error(m.msg)); waiting.delete(m.rid); } else if (m.msg) onError(m.msg); }
+      if (m?.t === 'chat') onChat(m); // the whole chat on arriving ({ chat }), then a line at a time ({ line })
     };
     mine.onclose = (e) => lost(mine, e?.code);
   }

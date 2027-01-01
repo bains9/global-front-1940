@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1471,5 +1471,38 @@ test('a lost connection is said in a banner over the map, whatever the panel sho
   assert.equal(connectionWords({ ...fine, lineDown: true, lookFailing: true, gaveUp: true }), 'Connection lost. Reconnecting…', 'the line to the room is opened again for as long as it takes, whatever the looks have given up on');
   assert.equal(connectionWords({ ...fine, lookFailing: true, gaveUp: true }), 'The game cannot be reached. Press Try again in a moment.', 'with no line trying, looks are not tried by themselves for ever');
   assert.equal(connectionWords({ ...fine, lineDown: true, gone: true }), null, 'a game that was deleted is not a lost connection');
+});
+
+// ---- chat (the original's, js/game.js renderFeed; the room's lines are { at, name, power, text })
+test('the chat is what the room sends: the whole of it on arriving, then a line at a time', () => {
+  const all = [{ at: 1, name: 'Anna', power: 'germany', text: 'hello' }];
+  assert.deepEqual(takeChat([], { chat: all }), all);
+  assert.deepEqual(takeChat(all, { line: { at: 2, name: 'Ben', power: null, text: 'hi' } }), [...all, { at: 2, name: 'Ben', power: null, text: 'hi' }]);
+  assert.deepEqual(takeChat(all, { chat: [] }), [], 'a new game begins with an empty chat');
+  assert.deepEqual(takeChat(all, {}), all);
+  const long = Array.from({ length: 200 }, (_, i) => ({ at: i, name: 'A', power: null, text: String(i) }));
+  const more = takeChat(long, { line: { at: 999, name: 'A', power: null, text: 'last' } });
+  assert.equal(more.length, 200, 'no more is kept here than the room keeps');
+  assert.equal(more.at(-1).text, 'last');
+  assert.equal(more[0].text, '1');
+});
+
+test('a chat line says who wrote it and which power they play', () => {
+  const name = (power) => ({ germany: 'Germany', ussr: 'Soviet Union' }[power] ?? null);
+  const lines = chatLines([{ at: 1, name: 'Anna', power: 'germany', text: 'hello' }, { at: 2, name: 'Ben', power: null, text: 'hi' }, { at: 3, name: 'Global Front', power: null, text: 'Anna is back.' }], name);
+  assert.deepEqual(lines, [{ key: '1|Anna|hello', who: 'Anna (Germany)', text: 'hello' }, { key: '2|Ben|hi', who: 'Ben', text: 'hi' }, { key: '3|Global Front|Anna is back.', who: 'Global Front', text: 'Anna is back.' }]);
+  assert.equal(chatLines(Array.from({ length: 150 }, (_, i) => ({ at: i, name: 'A', power: null, text: 't' })), name).length, 120, 'the last 120, as in the original');
+  assert.deepEqual(chatLines(undefined, name), []);
+});
+
+test('what is new in the chat is what others wrote since this person last had it open', () => {
+  const chat = [{ at: 10, name: 'Anna', text: 'a' }, { at: 20, name: 'Ben', text: 'b' }, { at: 30, name: 'Anna', text: 'c' }, { at: 40, name: 'Ben', text: 'd' }];
+  assert.equal(chatUnseen(chat, 0, 'Anna'), 2, 'one\'s own lines are not news');
+  assert.equal(chatUnseen(chat, 20, 'Anna'), 1);
+  assert.equal(chatUnseen(chat, 40, 'Anna'), 0);
+  assert.equal(chatUnseen([], 0, 'Anna'), 0);
+  assert.equal(chatLabel(0, 0), 'Chat');
+  assert.equal(chatLabel(4, 0), 'Chat (4)');
+  assert.equal(chatLabel(4, 2), 'Chat (4) · 2 new');
 });
 

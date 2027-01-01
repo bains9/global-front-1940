@@ -94,6 +94,22 @@ test('the page\'s line to its room says hello, and every word of the room\'s is 
   line.close();
 });
 
+test('chat comes down the line apart from the game, and a refusal nobody waits for is passed on', () => {
+  const s = sockets(), pokes = [], chats = [], errors = [];
+  const line = open(s, { onPoke: () => pokes.push(1), onChat: (m) => chats.push(m), onError: (text) => errors.push(text) });
+  s.made[0].open();
+  s.made[0].get({ t: 'chat', chat: [{ at: 1, name: 'Anna', power: 'germany', text: 'hello' }] });
+  s.made[0].get({ t: 'chat', line: { at: 2, name: 'Ben', power: null, text: 'hi' } });
+  assert.deepEqual(chats, [{ t: 'chat', chat: [{ at: 1, name: 'Anna', power: 'germany', text: 'hello' }] }, { t: 'chat', line: { at: 2, name: 'Ben', power: null, text: 'hi' } }]);
+  assert.deepEqual(pokes, [], 'chat is no reason to look at the game again');
+  // a chat message is told, not asked: the room's refusal of one has nobody waiting for it
+  line.tell({ t: 'chat', text: 'x' });
+  assert.deepEqual(s.made[0].sent.at(-1), { t: 'chat', text: 'x' });
+  s.made[0].get({ t: 'error', msg: 'That\'s a lot of messages: wait a few seconds.' });
+  assert.deepEqual(errors, ['That\'s a lot of messages: wait a few seconds.']);
+  line.close();
+});
+
 test('the line says once when the site has moved to a newer version than this page was opened on', () => {
   const s = sockets(), status = [];
   const line = open(s, { onStatus: (x) => status.push(x) });

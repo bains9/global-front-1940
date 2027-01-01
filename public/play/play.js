@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -1212,10 +1212,21 @@ const logFolded = () => longStore?.getItem('gf.feedFolded') === '1';
  */
 function drawLog() {
   const folded = logFolded(), atEnd = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 40;
-  const fold = h('button.btn.small.fold', { type: 'button', 'aria-expanded': String(!folded), on: { click: () => { try { longStore?.setItem('gf.feedFolded', folded ? '0' : '1'); } catch { /* it then lasts as long as the page */ } drawLog(); } } }, folded ? 'Show' : 'Hide');
-  const rows = [h('div.play-log-head', h('b', 'Log'), fold)];
+  const setFold = (v) => { try { longStore?.setItem('gf.feedFolded', v ? '1' : '0'); } catch { /* it then lasts as long as the page */ } drawLog(); };
+  const fold = h('button.btn.small.fold', { type: 'button', 'aria-expanded': String(!folded), on: { click: () => setFold(!folded) } }, folded ? 'Show' : 'Hide');
+  // a game in a room has a chat beside its log, as the original has: two tabs, and the box to write in under the chat
+  const chatting = chatShowing();
+  if (chatting) markChatSeen();
+  const unseen = chatting ? 0 : chatUnseen(chat, chatSeenAt, me);
+  const tab = (k, label, fresh = false) => h(`button.tab${feedTab === k && !folded ? '.on' : ''}${fresh ? '.new' : ''}`, { type: 'button', 'aria-pressed': String(feedTab === k && !folded), on: { click: () => { feedTab = k; if (folded) setFold(false); else drawLog(); } } }, label);
+  const rows = [h('div.play-log-head', inRoom ? [tab('log', 'Log'), tab('chat', chatLabel(chat.length, unseen), unseen > 0)] : h('b', 'Log'), fold)];
   logBox.classList.toggle('folded', folded);
-  if (!folded) {
+  logBox.setAttribute('aria-label', chatting ? 'Chat' : 'What has happened');
+  if (chatting) {
+    const lines = chatLines(chat, (power) => POWERS[power]?.name ?? null);
+    if (!lines.length) rows.push(h('p.dim', 'Nobody has written yet. Messages go to everyone in the game.'));
+    for (const l of lines) rows.push(h('div.ln.ev.chat', h('b', `${l.who}: `), l.text));
+  } else if (!folded) {
     const from = Math.max(0, rec.lines.length - 300);
     for (const turn of turnsOf(rec.lines.slice(from), rec.steps, from)) {
       // a player of the engine's that is no power of ours (the Dutch, the neutrals, "Pirates") has no heading, and its empty purse is no news
@@ -1227,7 +1238,38 @@ function drawLog() {
     }
   }
   clear(logBox).append(...rows);
-  if (atEnd && !folded) logBox.scrollTop = logBox.scrollHeight;
+  chatForm.hidden = !chatting;
+  // the end of a list is kept in view while it grows, and shown when the tab is changed to
+  if ((atEnd || drawnTab !== feedTab) && !folded) logBox.scrollTop = logBox.scrollHeight;
+  drawnTab = feedTab;
+}
+
+// ---- chat (the original's, js/game.js renderFeed): everyone in the game's room reads it, players and watchers alike
+let chat = [], feedTab = 'log', drawnTab = 'log';
+const chatKey = inRoom ? `gf.chat|${net.game}` : null;
+let chatSeenAt = Number(kept1(longStore, chatKey)) || 0; // the time of the last line this person has had in front of them, kept on this device
+const chatShowing = () => inRoom && feedTab === 'chat' && !logFolded();
+function markChatSeen() {
+  const last = chat.at(-1)?.at ?? 0;
+  if (last <= chatSeenAt) return;
+  chatSeenAt = last;
+  try { longStore?.setItem(chatKey, String(last)); } catch { /* it then lasts as long as the page */ }
+}
+const chatInput = h('input.input', { placeholder: 'Message everyone…', maxlength: 300, 'aria-label': 'Chat message', autocomplete: 'off' });
+const chatForm = h('form.chatform.play-chatform', { hidden: true, on: { submit: (e) => {
+  e.preventDefault();
+  const text = chatInput.value.trim();
+  if (!text) return;
+  if (!line?.connected()) { toast('Not connected to the game just now. Try again in a moment.', 'error'); return; } // what was typed stays
+  line.tell({ t: 'chat', text });
+  chatInput.value = '';
+} } }, chatInput, h('button.btn.small', 'Send'));
+logBox.after(chatForm);
+/** A word of the room's about the chat. A line from someone else that arrives while the chat is not open is said in a toast, and marks the tab. */
+function chatNews(m) {
+  chat = takeChat(chat, m);
+  if (!chatShowing() && m.line && m.line.name !== me) toast(`${m.line.name}: ${m.line.text.length > 90 ? `${m.line.text.slice(0, 90)}…` : m.line.text}`);
+  drawLog();
 }
 
 function head() {
@@ -1804,6 +1846,8 @@ if (inRoom) {
       // While an answer is out its reply brings the game back, so the nudge is only remembered (see act).
       if (war !== lastWar || !raw) { lastWar = war; if (acting) missed = war; else refresh(); } else if (seen() !== drawn) render();
     },
+    onChat: chatNews,
+    onError: (text) => toast(text, 'error'),
     onStatus(status) {
       if (status === 'signin') location.replace(`/g/${net.game}`);
       else if (status === 'missing') { gone = true; clearTimeout(timer); render(); }

@@ -45,6 +45,16 @@ details.play-income > .section { gap: 4px; }
 .play-log-head { position: sticky; top: -10px; z-index: 1; display: flex; align-items: center; gap: 8px; margin: -10px -16px 4px; padding: 8px 16px 6px; background: var(--panel); font: 600 12px var(--display, inherit); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .play-log-head .fold { margin-left: auto; text-transform: none; letter-spacing: 0; }
 .play-log.folded { flex: 0 0 auto; min-height: 0; overflow: hidden; padding-bottom: 0; }
+/* the log's two tabs in a room, and the box to write in under the chat (the original's feed tabs and chat form) */
+.play-log-head .tab { background: none; border: 0; border-bottom: 2px solid transparent; margin-right: 6px; padding: 2px 0; color: var(--ink-3); cursor: pointer; font: inherit; letter-spacing: inherit; text-transform: inherit; }
+.play-log-head .tab:hover { color: var(--ink); }
+.play-log-head .tab.on { color: var(--ink); border-bottom-color: var(--brass); }
+.play-log-head .tab.new { color: var(--brass-2); }
+.play-log-head .tab:focus-visible { outline: 2px solid var(--brass); outline-offset: 3px; }
+.play-log .ln.chat b { color: var(--brass-2); font-weight: 600; }
+.play-chatform { flex: 0 0 auto; padding: 8px 16px 12px; }
+.play-chatform[hidden] { display: none; }
+.play-chatform .input { flex: 1 1 auto; min-width: 0; }
 .play-log.folded .play-log-head { margin-bottom: 0; }
 .play-busy { display: flex; align-items: center; gap: 10px; }
 .play-busy::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--brass); animation: play-spin .9s linear infinite; flex: none; }
