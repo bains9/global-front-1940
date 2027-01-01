@@ -20,13 +20,18 @@ export function roomContext() {
   const alarm = { at: null }; // the one wake-up a room can ask for
   const storage = { sql: { exec }, getAlarm: async () => alarm.at, setAlarm: async (at) => { alarm.at = at; }, deleteAlarm: async () => { alarm.at = null; },
     deleteAll: async () => { for (const t of tables({ db })) db.exec(`DROP TABLE ${t}`); } };
-  return { db, sockets, alarm, storage, waitUntil() {}, getWebSockets: () => sockets, acceptWebSocket: (s) => sockets.push(s), setWebSocketAutoResponse(x) { this.auto = x; },
+  const blocked = []; // what a room held everything back for while it came to life
+  return { db, sockets, alarm, storage, blocked, waitUntil() {}, blockConcurrencyWhile: (work) => { const p = Promise.resolve().then(work); blocked.push(p); return p; },
+    getWebSockets: () => sockets, acceptWebSocket: (s) => sockets.push(s), setWebSocketAutoResponse(x) { this.auto = x; },
     getWebSocketAutoResponseTimestamp: (s) => s.heard ?? null }; // when a page's last sign of life was answered
 }
 export const tables = (ctx) => ctx.db.prepare('SELECT name FROM sqlite_master WHERE type = \'table\' AND name NOT LIKE \'sqlite_%\' ORDER BY name').all().map((r) => r.name);
 
-/** The worker with its rooms and accounts, each kept by name as Cloudflare keeps them. `limit` is what the rate limiter answers; `vars` its settings. */
-export function site({ limit, vars = {} } = {}) {
+/**
+ * The worker with its rooms and accounts, each kept by name as Cloudflare keeps them. `limit` is what the rate limiter
+ * answers; `vars` its settings; `room(ctx, name)` gives a room's stand-in context something more (a container of its own).
+ */
+export function site({ limit, vars = {}, room = null } = {}) {
   const rooms = new Map(), accounts = new Map(), asked = [];
   const ACCOUNTS = { getByName: (n) => { if (!accounts.has(n)) accounts.set(n, new Account(roomContext(), vars)); return accounts.get(n); } };
   const env = {
@@ -34,7 +39,7 @@ export function site({ limit, vars = {} } = {}) {
     ROOMS: {
       idFromName: (n) => n,
       get: (n) => {
-        if (!rooms.has(n)) { const ctx = roomContext(); rooms.set(n, { ctx, room: new GameRoom(ctx, { ...vars, ACCOUNTS }) }); }
+        if (!rooms.has(n)) { const ctx = roomContext(); room?.(ctx, n); rooms.set(n, { ctx, room: new GameRoom(ctx, { ...vars, ACCOUNTS }) }); }
         return { fetch: (r) => rooms.get(n).room.fetch(r) };
       },
     },

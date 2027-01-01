@@ -95,6 +95,19 @@ test('a page opened after the server moved to a new version gets all its files f
   assert.deepEqual(page.got, [], 'the page is already the new version, so no notice');
 });
 
+test('the play page opened after the server moved to a new version gets its files from the server too, and stays a page of its own', async () => {
+  // Seen on the test copy on 2026-12-30: a game's link opened after a deploy showed the old page, without the battle screen.
+  server = onVersion('one');
+  await request('/', { mode: 'navigate' });
+  await request('/play/?g=abc2345', { mode: 'navigate' });
+  await request('/play/play.js');
+  server = (key) => (key === '/api/version' ? new Response('two') : file(`${key.endsWith('/play/') ? 'play page' : 'file'} two`, '"two"'));
+  assert.equal(await (await request('/play/?g=abc2345', { mode: 'navigate' })).text(), 'play page two');
+  assert.equal(await (await request('/play/play.js')).text(), 'file two');
+  assert.deepEqual(page.got, [], 'the page is already the new version, so no notice');
+  assert.equal(await (await request('/g/abc2345', { mode: 'navigate' })).text(), 'file two', 'the start page is kept apart from it');
+});
+
 test('while the server stays on the same version, pages keep opening from the stored files', async () => {
   server = onVersion('one');
   await request('/g/abc2345', { mode: 'navigate' });

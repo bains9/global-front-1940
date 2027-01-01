@@ -90,3 +90,12 @@ test('without tags, a file counts as changed when its size or date differs', () 
   assert.equal(changed(at('10', 'Mon, 21 Dec 2026 10:00:00 GMT'), at('11', 'Mon, 21 Dec 2026 10:00:00 GMT')), true);
   assert.equal(changed(at('10', 'Mon, 21 Dec 2026 10:00:00 GMT'), at('10', 'Tue, 22 Dec 2026 10:00:00 GMT')), true);
 });
+
+test('the play page of a TripleA game is a page of its own, never answered with the start page', () => {
+  assert.equal(ask('/play/?g=abc2345', { mode: 'navigate' }), 'page', 'a page opening: the server is asked first whether it has moved on');
+  assert.equal(storeKey({ url: `${site}/play/?g=abc2345`, mode: 'navigate' }), `${site}/play/`, 'one stored copy, whichever game it is opened for');
+  assert.equal(storeKey({ url: `${site}/play/`, mode: 'navigate' }), `${site}/play/`);
+  assert.equal(ask('/play/play.js'), 'stored');
+  assert.equal(ask('/g/abc2345', { mode: 'navigate' }), 'page', 'a game address is still the start page');
+  assert.equal(storeKey({ url: `${site}/players`, mode: 'navigate' }), '/', 'and only /play/ itself is set apart');
+});

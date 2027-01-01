@@ -8,8 +8,9 @@ import { ORDER } from '../public/engine/powers.js';
 const ANN = 'a'.repeat(32), BOB = 'b'.repeat(32), MIN = 60_000, HOME = 'https://front.example';
 const real = Date.now;
 let now, post, refuse;
-beforeEach(() => { now = Date.UTC(2026, 11, 24, 12); Date.now = () => now; post = []; refuse = null; });
-afterEach(() => { Date.now = real; });
+const said = console.log; // the server writes a line for every email it tries; kept out of the test's own output
+beforeEach(() => { now = Date.UTC(2026, 11, 24, 12); Date.now = () => now; post = []; refuse = null; console.log = () => {}; });
+afterEach(() => { Date.now = real; console.log = said; });
 const VARS = { MAIL_FROM: 'turns@front.example', SITE: HOME, EMAIL: { send: async (m) => { if (refuse) throw Object.assign(new Error(refuse), { code: refuse }); post.push(m); return { messageId: 'x' }; } } };
 
 /** A war between Ann and Bob, both signed in. `bobs`: his nations. `bots`: the computer's. The rest are Ann's, who starts it. */
@@ -172,6 +173,31 @@ test('nobody gets more than twenty a day', async () => {
   for (let i = 0; i < 25; i++) await bob.yourTurn(BOB, turn);
   assert.equal(post.length, 20);
   now += 25 * 60 * MIN; await bob.yourTurn(BOB, turn); assert.equal(post.length, 21);
+});
+
+test('what became of a turn email is written in the server\'s log, and never the address', async () => {
+  const vars = { ...VARS, EMAIL: { send: async (m) => { if (refuse) throw Object.assign(new Error(refuse), { code: refuse }); post.push(m); return { messageId: '<id-1@front.example>' }; } } };
+  const s = site({ vars }), bob = s.env.ACCOUNTS.getByName(BOB);
+  await bob.signIn({ name: 'Bob', email: 'bob@example.com' });
+  const turn = { id: 'abcdefg', name: 'War', power: 'Italy', round: 2, after: 'Germany' };
+  const lines = [], log = console.log, error = console.error;
+  console.log = console.error = (...a) => { lines.push(a.join(' ')); };
+  try {
+    assert.equal(await bob.yourTurn(BOB, turn), 'sent');
+    refuse = 'E_RECIPIENT_SUPPRESSED'; assert.equal(await bob.yourTurn(BOB, turn), 'no'); refuse = null;
+    await bob.setMail(false);
+    assert.equal(await bob.yourTurn(BOB, turn), 'no');
+  } finally { console.log = log; console.error = error; }
+  assert.equal(lines.length, 3, 'one line for each try');
+  assert.match(lines[0], /turn email/i); assert.ok(lines[0].includes('<id-1@front.example>'), 'the id Cloudflare gave it, to find it in their record');
+  assert.match(lines[1], /wasn't sent/); assert.match(lines[1], /E_RECIPIENT_SUPPRESSED/);
+  assert.match(lines[2], /turn email/i); assert.match(lines[2], /switched off/);
+  assert.ok(!lines.join('\n').includes('bob@example.com'));
+  // one more than a day allows: that too is said
+  await bob.setMail(true); lines.length = 0;
+  console.log = (...a) => { lines.push(a.join(' ')); };
+  try { for (let i = 0; i < 20; i++) await bob.yourTurn(BOB, turn); } finally { console.log = log; }
+  assert.match(lines.at(-1), /twenty/);
 });
 
 // ---------- switching off ----------

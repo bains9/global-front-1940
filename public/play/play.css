@@ -1,0 +1,114 @@
+/* The play page (the engine trial). It borrows the site's own stylesheet and adds only what its one panel needs. */
+.play-top { display: flex; align-items: center; gap: 16px; padding: 0 16px; }
+.play-top b { font: 700 20px var(--display, inherit); letter-spacing: .04em; text-transform: uppercase; }
+.play-top span { color: var(--ink-2); font-size: 14px; }
+.play-top .play-rules { margin-left: auto; }
+
+.side.play-side { display: flex; flex-direction: column; min-height: 0; }
+.play-main { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px; display: grid; gap: 14px; align-content: start; }
+.play-main h2 { margin: 0; }
+.play-main p { margin: 0; }
+.play-head { display: grid; gap: 4px; }
+.play-head .turn { color: var(--ink-2); font-size: 14px; }
+.play-rows { display: grid; gap: 6px; }
+.play-main .urow { display: grid; grid-template-columns: 40px 1fr auto; align-items: center; gap: 10px; }
+.play-main .urow .nm { display: grid; }
+.play-main .urow .nm small { color: var(--ink-2); }
+.play-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.play-sum { display: flex; justify-content: space-between; align-items: baseline; padding-top: 8px; border-top: 1px solid var(--line); }
+.play-sum b { font-variant-numeric: tabular-nums; }
+.play-small { color: var(--ink-2); font-size: 13px; line-height: 1.45; }
+.play-money { border-collapse: collapse; font-size: 13px; color: var(--ink-2); }
+.play-money td { padding: 1px 14px 1px 0; }
+.play-money td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.play-money tr.me td { color: var(--ink); font-weight: 600; }
+.play-dice { font: 13px/1.4 ui-monospace, Consolas, monospace; color: var(--ink-2); overflow-wrap: anywhere; }
+.play-log { flex: 0 0 32%; min-height: 120px; overflow: auto; padding: 10px 16px 14px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.45; white-space: pre-wrap; color: var(--ink-2); }
+.play-log .ev { color: var(--ink); }
+.play-busy { display: flex; align-items: center; gap: 10px; }
+.play-busy::before { content: ''; width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--brass); animation: play-spin .9s linear infinite; flex: none; }
+@keyframes play-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .play-busy::before { animation: none; } }
+
+/* ---- part 3: the table, every question, the record by turn, the card and the playback ---- */
+.play-main h3 { margin: 6px 0 0; }
+.play-main h4 { margin: 0; font: 600 15px var(--display, inherit); letter-spacing: .04em; text-transform: uppercase; color: var(--ink); }
+.play-main select, .play-main input[type="text"] { height: 32px; padding: 0 8px; border-radius: var(--r); border: 1px solid var(--line-2); background: var(--panel-3); color: var(--ink); min-width: 0; }
+.play-main select:hover, .play-main input[type="text"]:hover { border-color: var(--ink-3); }
+.play-main ::selection, .play-log ::selection { background: var(--brass); color: var(--brass-ink); }
+.play-main, .play-log { scrollbar-color: var(--panel-3) transparent; scrollbar-width: thin; }
+
+/* who sits where: a power, who holds it, and what it can be given to */
+.play-seat { display: grid; grid-template-columns: minmax(96px, 1fr) minmax(0, 1.4fr); gap: 6px 10px; align-items: center; }
+.play-seat input[type="text"] { grid-column: 2; }
+.play-seats .play-seat { grid-template-columns: minmax(96px, 1fr) minmax(0, 1fr) minmax(0, 1.2fr); }
+.play-seats { border-top: 1px solid var(--line); padding-top: 10px; }
+.play-seats > summary, .play-main details > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
+.play-seats[open] { display: grid; gap: 10px; }
+.play-name { display: grid; grid-template-columns: 1fr auto; gap: 6px 8px; align-items: center; }
+.play-name label { grid-column: 1 / -1; font-size: 13px; color: var(--ink-2); }
+.play-check { display: flex; gap: 8px; align-items: center; font-size: 14px; }
+.play-check input { width: 16px; height: 16px; accent-color: var(--brass); }
+.play-pick { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 14px; }
+.play-count { font-variant-numeric: tabular-nums; min-width: 64px; text-align: right; color: var(--ink-2); }
+
+/* what has been done in this phase, each with its way back */
+.play-made, .play-dice, .play-card ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.play-made li { display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: 14px; }
+.play-battle { display: flex; gap: 8px; align-items: center; }
+.play-battle .nm { display: grid; flex: 1; min-width: 0; }
+.play-battle .nm small { color: var(--ink-2); }
+
+/* a battle's throws: a hit is heavier and brass, and counted in words beside the row */
+.play-dice li { font-size: 14px; font-variant-numeric: tabular-nums; }
+.play-dice .by { color: var(--ink-2); }
+.play-dice b { color: var(--brass-2); font-weight: 700; }
+
+/* since your last turn */
+.play-card { display: grid; gap: 10px; padding: 12px; border-radius: var(--r); background: var(--panel-2); border: 1px solid var(--line-2); }
+.play-card h3 { margin: 0; }
+.play-card-power { display: grid; gap: 4px; }
+.play-card li { font-size: 14px; line-height: 1.4; color: var(--ink-2); }
+
+/* the other players' turns, a step at a time */
+.play-follow { display: grid; gap: 6px; padding: 12px; border-radius: var(--r); background: var(--panel-2); border: 1px solid var(--brass); }
+
+/* the record, under a line for each step */
+.play-log .play-step { margin-top: 8px; font: 600 12px var(--display, inherit); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+#who { color: var(--ink); }
+
+/* giving a seat: a choice and a button, side by side; lists of stacks and places for the keyboard */
+.play-give { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px; align-items: center; }
+.play-list > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; }
+.play-list[open] { display: grid; gap: 8px; }
+.play-list .btn, .play-rows > .btn { justify-content: flex-start; text-align: left; height: auto; min-height: 36px; padding-top: 6px; padding-bottom: 6px; white-space: normal; }
+/* The battle over the map (scene.js; its styles are the original's, in app.css). On a narrow screen the scene covers the
+   whole window: the dice thrown on screen have to lie above it, not under it. */
+@media (max-width: 860px) { #dice-layer { z-index: 16; } }
+/* The card over the map before an attack (plan.js; its styles are the original's, in app.css). On a small map the card
+   can be taller than the map: it then scrolls within itself, and never lies over the panel below. */
+.preview { display: flex; flex-direction: column; }
+.preview > .pcard { min-height: 0; max-height: none; }
+/* A bombing raid's own screen (scene.js, raidCard): the original's three columns. What stands there to be bombed is a
+   row for each thing, the damage this raid did in the display face. An ending nobody won or lost is said in plain ink. */
+.scene .raid-things { display: grid; gap: 8px; }
+.scene .field.raid .raid-target { grid-template-columns: 72px minmax(0, 1fr); justify-items: start; align-items: center; gap: 10px; text-align: left; padding: 8px 10px; border-radius: 10px; background: rgba(0, 0, 0, 0.2); border: 1px solid var(--line); }
+.scene .field.raid .raid-target .big { width: 72px; height: 46px; }
+.scene .field.raid .raid-target p { margin: 0; display: grid; gap: 2px; }
+.scene .field.raid .raid-target b { color: var(--ink); font-size: 14px; font-weight: 600; }
+.scene .field.raid .raid-target span { font: 700 19px/1.1 var(--display); color: var(--ink-3); }
+.scene .field.raid .raid-target span:empty { display: none; }
+.scene .field.raid .raid-target small { color: var(--ink-3); font-size: 12px; }
+.scene .field.raid .raid-target.hit { border-color: rgba(217, 112, 92, 0.6); }
+.scene .field.raid .raid-target.hit span { color: var(--danger); }
+.scene .verdict.plain { color: var(--ink); }
+.scene .field.raid .die.told { display: inline-grid; place-items: center; color: #fff; font: 700 15px/1 var(--display); }
+/* The top bar's turn strip, phase bar and counts (play.js renderTop; their styles are the original's, in app.css). The
+   strip's own box does not count in the bar's row; the rules file's name gives way to the counts at the right. */
+.play-top .play-strip { display: contents; }
+.play-top:has(.top-right) .play-rules { margin-left: 0; }
+.play-top .phasebar span { font-size: inherit; }
+.play-top .stat b { text-transform: none; letter-spacing: 0; }
+.play-top > b, .play-top #who, .play-top #where { white-space: nowrap; }
+@media (max-width: 1760px) { .play-top:has(.top-right) .play-rules { display: none; } }
+@media (max-width: 1180px) { .play-top:has(.top-right) #who { display: none; } }

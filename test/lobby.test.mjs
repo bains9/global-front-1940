@@ -130,3 +130,67 @@ test('the log adds what is new and drops what has scrolled off, and leaves the r
   assert.deepEqual(follow(['a', 'a', 'b'], ['a', 'b', 'a']), { drop: 1, from: 2 }, 'lines that say the same');
   assert.deepEqual(follow(['a', 'b', 'c'], ['a', 'b']), { drop: 3, from: 0 }, 'undone: drawn again');
 });
+
+// ---- a game on TripleA's engine (stage 4)
+const { levelsFor } = await import('../public/js/lobby.js');
+
+test('a game on TripleA\'s engine offers TripleA\'s own computers too, until the war starts', () => {
+  assert.deepEqual(levelsFor({ engine: null }).map(([id]) => id), ['easy', 'normal', 'hard']);
+  assert.deepEqual(levelsFor(null).map(([id]) => id), ['easy', 'normal', 'hard']);
+  assert.deepEqual(levelsFor({ engine: 'triplea', started: false }), [['easy', 'Easy'], ['normal', 'Normal'], ['hard', 'Hard'], ['t-easy', 'TripleA Easy'], ['t-fast', 'TripleA Fast'], ['t-hard', 'TripleA Hard']]);
+  assert.deepEqual(levelsFor({ engine: 'triplea', started: true }).map(([id]) => id), ['easy', 'normal', 'hard'], 'once it has started, only ours can take a seat over');
+});
+
+test('the lobby of a TripleA game lists its computers, says what it plays, and hides the rulesets it does not use', () => {
+  const { app, room, screen, rulesets } = lobby();
+  assert.ok(rulesets(), 'an ordinary game has its ruleset list');
+  room.room = { ...room.room, engine: 'triplea' };
+  screen.update();
+  assert.equal(rulesets(), undefined, 'none here: TripleA plays its own rules file');
+  assert.ok(app.all.some((e) => /TripleA's engine/.test(e.text)), 'and the lobby says so');
+  const pick = app.all.find((e) => e.attrs['aria-label'] === 'Computer player for Germany');
+  assert.match(pick.text, /TripleA Hard/);
+  assert.match(pick.text, /Normal/);
+});
+
+test('"Start the war" can be clicked once: a TripleA game takes a few seconds to start', async () => {
+  const { room, screen, sent, button } = lobby();
+  let finish;
+  room.send = (m) => { sent.push(m); return m.t === 'start' ? new Promise((r) => { finish = r; }) : Promise.resolve(); };
+  room.room = { ...room.room, engine: 'triplea', seats: Object.fromEntries(ORDER.map((p, i) => [p, i ? { name: 'Computer (Hard)', bot: 'hard', online: true } : { name: 'Ada', mine: true, online: true }])) };
+  screen.update();
+  button('Start the war').on.click();
+  const busy = button('Starting…');
+  assert.ok(busy, 'the button says what is happening');
+  assert.equal(busy.disabled, true);
+  busy.on.click(); // a second click that got through anyway
+  assert.equal(sent.filter((m) => m.t === 'start').length, 1);
+  finish();
+  await new Promise((r) => setTimeout(r));
+  assert.ok(button('Start the war'), 'and is itself again if the game did not start');
+});
+
+// ---- the invite a server may ask for before a game on TripleA's engine can be made (the test copy)
+const { inviteCode } = await import('../public/js/invite.js');
+
+test('an invite comes in with a link, is kept for next time, and is taken out of the address', () => {
+  const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const moved = [], hist = { replaceState: (_, __, url) => moved.push(url) };
+  assert.equal(inviteCode({ search: '', pathname: '/' }, store, hist), null);
+  assert.equal(inviteCode({ search: '?invite=abc-DEF_123456789012', pathname: '/' }, store, hist), 'abc-DEF_123456789012');
+  assert.deepEqual(moved, ['/'], 'the address no longer shows it');
+  assert.equal(inviteCode({ search: '', pathname: '/' }, store, hist), 'abc-DEF_123456789012', 'kept from before');
+  assert.equal(inviteCode({ search: '?invite=<script>', pathname: '/' }, store, hist), 'abc-DEF_123456789012', 'junk is not an invite, and does not replace one');
+  const none = { getItem() { throw new Error('storage is closed'); }, setItem() { throw new Error('storage is closed'); } };
+  assert.equal(inviteCode({ search: '?invite=abc-DEF_123456789012', pathname: '/' }, none, hist), 'abc-DEF_123456789012', 'a browser that keeps nothing still has it for this visit');
+});
+
+test('an invite comes in after the # of a link, which no server is ever sent, is kept for next time, and is taken out of the address', () => {
+  const kept = new Map(), store = { getItem: (k) => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v) };
+  const went = [], hist = { replaceState: (_s, _t, path) => went.push(path) };
+  assert.equal(inviteCode({ search: '', hash: '#invite=hash-DEF_123456789012', pathname: '/' }, store, hist), 'hash-DEF_123456789012');
+  assert.deepEqual(went, ['/'], 'the address is left without it');
+  assert.equal(inviteCode({ search: '', hash: '', pathname: '/' }, store, hist), 'hash-DEF_123456789012', 'kept from before');
+  assert.equal(inviteCode({ search: '', hash: '#invite=<script>', pathname: '/' }, store, hist), 'hash-DEF_123456789012', 'junk is not an invite');
+  assert.equal(inviteCode({ search: '', hash: '#somewhere', pathname: '/' }, store, hist), 'hash-DEF_123456789012', 'nor is any other #');
+});

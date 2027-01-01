@@ -240,9 +240,9 @@ export const LANDS = [
   land('eastern-us', 'Eastern United States', 'usa', 20, USA, [-77.0, 40.5], { vc: 'Washington', vcAt: [-77.2, 38.9], theatre: 'europe', capital: 'usa', factory: 'minor', airbase: true, navalbase: true, extra: [[-82.5, 33.5]] }),
   land('central-us', 'Central United States', 'usa', 12, USA, [-92.0, 40.0], { factory: 'minor', extra: [[-107.6, 47.6], [-99.5, 32.0], [-91, 32.5]] }),
   land('western-us', 'Western United States', 'usa', 10, USA, [-119.0, 38.5], { vc: 'San Francisco', vcAt: [-122.0, 37.7], theatre: 'pacific', factory: 'minor', airbase: true, navalbase: true, extra: [[-116.75, 47.4], [-107.0, 33.4]] }),
-  land('northwest-territories', 'Yukon Territory', 'uk', 0, ['Canada'], [-125.0, 65.0], { extra: [[-108, 64], [-96, 65], [-87, 66.5]] }),
+  land('northwest-territories', 'Yukon Territory', 'uk', 0, ['Canada'], [-125.0, 65.0]),
   land('british-columbia', 'British Columbia', 'uk', 1, ['Canada'], [-123.5, 54.0], { extra: [[-117.5, 50.6]] }),
-  land('prairies', 'Alberta Saskatchewan Manitoba', 'uk', 1, ['Canada'], [-104.0, 54.0], { extra: [[-108.5, 50.6], [-94, 57]] }),
+  land('prairies', 'Alberta Saskatchewan Manitoba', 'uk', 1, ['Canada'], [-104.0, 54.0], { extra: [[-108.5, 50.6], [-94, 57], [-104, 64], [-96, 65], [-87, 66.5]] }), // up to the Arctic coast
   land('ontario', 'Ontario', 'uk', 2, ['Canada'], [-82.0, 47.5], { vc: 'Ottawa', vcAt: [-75.9, 45.5], theatre: 'europe', extra: [[-79.5, 44.8]] }),
   land('quebec', 'Quebec', 'uk', 2, ['Canada'], [-72.5, 49.0], { factory: 'minor', extra: [[-71.4, 46.3], [-76, 60.5], [-70.5, 56], [-65.8, 58.8], [-65.4, 59.8], [-64.5, 50.6], [-59.6, 50.8]], claim: [[-65.2, 60.33, -64.0, 60.8]] }),
   land('maritimes', 'New Brunswick Nova Scotia', 'uk', 1, ['Canada'], [-66.0, 46.5], { navalbase: true }),
@@ -253,7 +253,10 @@ export const LANDS = [
   land('central-america', 'Central America', 'usa', 1, ['Guatemala', 'Belize', 'El Salvador', 'Honduras', 'Nicaragua', 'Costa Rica', 'Panama'], [-86.0, 14.0]),
   land('west-indies', 'West Indies', 'usa', 1, ['Cuba', 'Haiti', 'Dominican Rep.', 'Puerto Rico', 'U.S. Virgin Is.', 'Jamaica', 'Bahamas', 'Cayman Is.', 'Turks and Caicos Is.', 'Trinidad and Tobago', 'Barbados', 'Grenada', 'St. Vin. and Gren.', 'Saint Lucia', 'Dominica', 'Antigua and Barb.', 'St. Kitts and Nevis', 'Montserrat', 'Anguilla', 'British Virgin Is.'], [-79.0, 22.0], { claim: [[-65.0, 10.0, -59.0, 18.8]] }),
   // ---------------------------------------------------------------- South America
-  land('venezuela', 'Venezuela', null, 2, ['Venezuela'], [-66.0, 7.5], strict(2)),
+  land('venezuela', 'Venezuela', null, 2, ['Venezuela'], [-66.0, 7.5], strict(2, { carve: [{ from: ['Colombia'], ring: [ // with Colombia's Caribbean coast, right up to Panama
+    [-77.345, 8.61], [-77.29, 8.36], [-77.12, 8.0], [-77.05, 7.72], [-76.7, 7.5], [-76.15, 7.62], [-75.7, 7.3], [-75.2, 7.42], [-74.75, 7.18], [-74.3, 7.45],
+    [-73.85, 7.3], [-73.4, 7.62], [-72.95, 7.45], [-72.35, 7.45], [-70.8, 8.5], [-70.8, 12.8], [-76.5, 12.8], [-77.2, 9.2],
+  ] }] })),
   land('colombia', 'Colombia', null, 0, ['Colombia'], [-74.0, 4.0], strict(0)),
   land('ecuador', 'Ecuador', null, 0, ['Ecuador'], [-78.5, -1.5], strict(0)),
   land('peru', 'Peru', null, 0, ['Peru'], [-75.0, -10.0], strict(0)),

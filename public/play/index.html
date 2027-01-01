@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Global Front 1940</title>
+  <link rel="stylesheet" href="/fonts/fonts.css">
+  <link rel="stylesheet" href="/app.css">
+  <link rel="stylesheet" href="play.css">
+</head>
+<body>
+  <div class="room">
+    <header class="topbar play-top"><b>Global Front 1940</b><span id="where">Trial page, on this computer only</span><span id="who"></span><span class="play-rules" id="rules"></span></header>
+    <div class="stage">
+      <div id="host" style="display:contents"></div>
+      <aside class="side play-side">
+        <div class="play-main" id="panel"><p class="dim">Loading the map…</p></div>
+        <div class="play-log" id="log" aria-label="What has happened" tabindex="0"></div>
+      </aside>
+    </div>
+  </div>
+  <div id="toasts" aria-live="polite"></div>
+  <script type="module" src="play.js"></script>
+</body>
+</html>

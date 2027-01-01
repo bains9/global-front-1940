@@ -82,10 +82,14 @@ export class Account extends DurableObject {
     if (!this.made || !mailSet(this.env)) return 'no';
     const { key, off } = this.mailbox(), now = Date.now();
     this.sql.exec('DELETE FROM mailed WHERE at < ?', now - DAY);
-    if (off || this.rows('SELECT COUNT(*) AS n FROM mailed')[0].n >= MOST_MAILS) return 'no';
+    // What became of it is written down each time (never the address): Cloudflare's send says nothing of delivery, and
+    // without a line here nobody could tell an email that was not asked for from one that was handed over and lost.
+    if (off) { console.log('No turn email: they are switched off for this account.'); return 'no'; }
+    if (this.rows('SELECT COUNT(*) AS n FROM mailed')[0].n >= MOST_MAILS) { console.log('No turn email: twenty have gone to this account in a day.'); return 'no'; }
     this.sql.exec('INSERT INTO mailed (at) VALUES (?)', now);
     try {
-      await this.env.EMAIL.send(turnMail({ ...turn, from: this.env.MAIL_FROM, site: this.env.SITE, to: this.rows('SELECT email FROM profile')[0].email, off: `${id}.${key}` }));
+      const taken = await this.env.EMAIL.send(turnMail({ ...turn, from: this.env.MAIL_FROM, site: this.env.SITE, to: this.rows('SELECT email FROM profile')[0].email, off: `${id}.${key}` }));
+      console.log(`A turn email was handed to Cloudflare: ${taken?.messageId ?? 'it gave no id'}`);
       return 'sent';
     } catch (e) {
       console.error(`A turn email wasn't sent: ${e.code ?? e.name}`); // not the message, which can name the address

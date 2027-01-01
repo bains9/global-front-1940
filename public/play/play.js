@@ -1,0 +1,1340 @@
+// The play page: people and computers at one table, on the TripleA engine, on our own map.
+// It draws with our Board, pieces and stylesheet, and it decides no rules: the engine asks the questions, says where
+// units can go and be placed, what is at risk and what the odds are, and judges every answer.
+// It has two homes. On one's own computer it is served by the bridge (triplea/bridge.mjs), where people give their names.
+// On the site it is /play/?g=<game>, served for a game on TripleA's engine and talking to that game's room (src/war.js),
+// which knows who is signed in and who holds which seat. net.js is where the two differ. What can be decided without a
+// screen is in logic.mjs (what to send) and story.mjs (the record, read), and tested there.
+import '/engine/board.js';
+import { Board } from '/js/board.js';
+import { loadPieces } from '/js/pieces.js';
+import { h, clear, stepper, unitIcon, emblem, ask, plural, toast } from '/js/ui.js';
+import { getRules, victoryStatus } from '/engine/index.js';
+import { newGame, addUnit, seatCarriers, landStatus, canalHolder } from '/engine/state.js';
+import { isSeaZone, zoneName, zone as mapZone, canals } from '/engine/map.js';
+import { POWERS, sideOf } from '/engine/powers.js';
+import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
+import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
+  SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip } from './logic.mjs';
+import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents } from './story.mjs';
+import { netFor, roomSocket } from './net.js';
+import { createScene } from './scene.js';
+import { createPlan } from './plan.js';
+import { HowMany } from '/js/howmany.js';
+import { typeWord } from '/js/drag.js';
+import { battlesOfScenes } from './battle.mjs';
+import { me as browser } from '/js/net.js';
+import { turnNews, sound, chime } from '/js/alert.js';
+
+const RULES_NAME = 'World War II G40 Balanced (TripleA)';
+const TOUCHY = matchMedia('(hover: none)').matches; // a finger, not a mouse: things are tapped, not dragged from the panel
+const engine = { newGame, addUnit, seatCarriers, isSeaZone };
+const FACILITY = { factory_minor: ['factory-minor', 'Minor factory'], factory_major: ['factory-major', 'Major factory'], factory_upgrade: ['factory-major', 'Factory upgrade'], airfield: ['airbase', 'Air base'], harbour: ['navalbase', 'Naval base'] };
+const HEAD = { purchase: 'Buy units', combat: 'Move to attack', noncombat: 'Move without fighting', losses: 'Choose losses', place: 'Place new units', research: 'Research', politics: 'War and peace',
+  battle: 'Choose a battle', retreat: 'Fight on or fall back', confirm: 'Yes or no', pickPlace: 'Choose a place', pickUnits: 'Choose units' };
+const STEP = { purchase: 'buying', combat: 'attack moves', battle: 'battles', noncombat: 'moves without fighting', place: 'placing', politics: 'war and peace', research: 'research', end: 'end of turn', other: '' };
+const NEUTRAL = { Neutral_True: 'the strict neutrals', Neutral_Allies: 'a pro-Allied neutral', Neutral_Axis: 'a pro-Axis neutral', Dutch: 'the Dutch', Mongolians: 'Mongolia', Pirates: 'pirates' };
+const picked = (counts) => Object.fromEntries(Object.entries(counts).filter(([, n]) => n > 0));
+const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+const panel = document.getElementById('panel'), logBox = document.getElementById('log'), who = document.getElementById('who');
+const net = netFor(location, { token: () => browser.token }), inRoom = net.mode === 'room';
+document.getElementById('rules').textContent = RULES_NAME;
+
+// ---- who this tab is: a name, kept for the tab. Sign-in comes with the server.
+// A browser that will not keep anything still plays: the name then lasts as long as the page.
+const store = (kind) => { try { return window[kind]; } catch { return null; } };
+const tabStore = store('sessionStorage'), longStore = store('localStorage');
+const kept1 = (s, key) => { try { return s?.getItem(key) ?? null; } catch { return null; } };
+const keep1 = (s, key, value) => { try { s?.setItem(key, value); } catch { /* full or closed: it is asked again next time */ } };
+// The name is asked for, never made up: two tabs that had both been given a made-up name would be the same person.
+let me = inRoom ? null : (kept1(tabStore, 'gf.me') ?? new URLSearchParams(location.search).get('as') ?? '').trim().slice(0, 40) || null;
+if (me) keep1(tabStore, 'gf.me', me);
+if (inRoom) {
+  // In a game's room nobody types who they are: the site knows who is signed in, and the room knows their seats.
+  const account = await fetch('/api/me').then((r) => r.json()).catch(() => null);
+  if (account?.google && !account.me) { location.replace(`/g/${net.game}`); await new Promise(() => {}); } // sign in first, on the game's own address
+  me = (account?.me?.name ?? browser.name ?? '').trim().slice(0, 24) || 'Commander';
+  document.getElementById('where').replaceChildren(h('a', { href: '/' }, 'Home'));
+}
+
+const names = await (await fetch(new URL('./names.json', import.meta.url))).json();
+await loadPieces().catch(() => {});
+// only the main mouse button (or a tap) acts: any other button on the map does nothing here
+let live = false; // the page has taken in its game: until then a click or a drag on the map does nothing
+const board = new Board(document.getElementById('host'), { onClick: (zone, event, piece) => { if (live && !event?.button) { looked = zone; clickZone(zone, piece, !!event?.shiftKey); render(); } }, onHover() {}, onGrab: (zone, piece, touch) => (live ? grab(zone, piece, touch) : null) });
+Object.assign(board, { stackFoot: {}, labelLift: {}, roadText: 'Burma Road' }); // what the board's first layout reads before a game is drawn
+const blank = newGame({ rules: 'standard', setup: [] }), R = getRules(blank);
+board.render(blank);
+await board.ready;
+// The units are drawn when the game has moved, not at every drawing of the screen: a selection, a count or a box that
+// opens changes the highlights and the panel only (the board keeps its own drawing for a zoom).
+const drawGame = onlyNew((g) => board.render(g));
+
+// ---- what the page knows
+let running = false, kept = null, asks = null;
+let info = { seats: {}, people: {}, back: null, room: null, mine: [] }; // who holds which seat, and whether this phase can be started again; in a room, the room as it shows itself and this person's seats
+let asleep = false, wantAgain = false; // in a room: the game's program is put away and this visitor is not one of its players; a player asks for a stopped program to be tried again
+let waking = false, missed = null; // in a room: the game is shown as the room last saw it while its program is woken; a nudge that came while an answer was out
+let line = null, gone = false, toldSeen = null, lastWar = null; // in a room: the line to it; the game was deleted; the turn the room was last told this person has seen; its last nudge
+let raw = null, game = blank, unknown = [], missing = []; // the engine's state, ours drawn from it, names with no match, zones it lacks
+let rec = newRecord();                           // the page's copy of the engine's record: its lines, where each step begins, every move (story.mjs keeps it true)
+let fights = { events: [], next: 0 };            // battles blow by blow, as the game keeps them: the page holds the newest
+let primed = false;                              // the battle scene has been told what was fought before this page opened
+let looking = null, lookAgain = false;           // the look that is out, and whether another was asked for meanwhile
+let seatsOpen = false, seating = null, seatsOut = 0; // whether "Who sits where" is open; what the newest seat change out says, and how many are out
+let seenAt = 0, seenKey = null;                  // how much of the record this person has seen, for the card
+let lastCard = null;                             // the newest card, to open again from its button
+let card = null, play = null;                    // the "since your last turn" card: { from, powers }; a playback: { scenes, i, paused, timer }
+let qid = null;                                  // the number of the question on screen
+let table = defaultRows(), research = false;     // the table a new game would start from
+let setup = false;                               // the table is being set for a new game while one is running
+let cart = {}, repairs = {};                     // buying: { theirType: n }, { unit id: points }
+let sel = null, reach = null, target = null, extra = {}; // moving: the stack picked; where it can go; the place clicked; { raid, ship, way } for the order
+let drop = null;                                 // units dropped on a place, and the box there that asks how many go: { q, from, to, at, spot, keys, raids }
+let reachOut = Promise.resolve();                 // the ask about a selection that is out, for the next one to wait for
+let noLandings = false;                           // the rules program is from before landings across the sea could be asked about
+let placing = null;                              // placing: { type: the kind picked, key, places: Map(ourZone → { at, max, kinds }), note, asking, put: the box at a place, { zone, at, want }, or null }
+let looked = null;                               // the place last clicked on the map: what it is and who is there stands in the panel
+let roomTitle = '', turnWas = null, turnBanner = null, chimedFor = null; // "Your turn": the game's name for the tab; the turn as last told; the banner; the turn last chimed for
+let placeKind = null, placesShownFor = null;     // the kind last picked, kept from one placing to the next; the placing whose places the map was last brought to
+let losing = null;                               // losses: { killed: { theirType: n }, hit: [ids] }
+let picking = {}, warned = new Set();           // pickUnits counts; places a warning names
+let madeAt = { phase: null, n: 0 };              // how many moves this phase had made when its question was last taken up, to tell a move just made
+let acting = null, trouble = null, timer = null; // what is being sent, what went wrong, the next look
+let misses = 0;                                  // looks that have failed in a row: each is tried a little later, and after LOOK_TRIES none by the clock
+/** The page has stopped trying to reach its game by itself (logic.mjs, lookAgainIn): the person can ask. */
+const gaveUp = () => trouble?.from === 'look' && misses > LOOK_TRIES;
+const tryAgain = () => { misses = 0; trouble = null; refresh(); };
+
+const pieceName = (type) => (type === 'marine' ? 'Marine' : UNIT[type] ? R.units[UNIT[type]]?.name ?? UNIT[type] : FACILITY[type]?.[1] ?? type.replace(/_/g, ' '));
+const pieceIcon = (type, power) => unitIcon(UNIT[type] ?? FACILITY[type]?.[0] ?? 'infantry', power);
+const powerOf = (seat) => POWER[seat] ?? null;
+const powerName = (seat) => POWERS[powerOf(seat)]?.name ?? NEUTRAL[seat] ?? seat ?? 'Nobody';
+const placeName = (theirs) => { const id = ourZone(theirs, names); return id ? zoneName(id) : theirs; };
+/** A power's name inside a sentence: "the Soviet Union", "Germany". */
+const inWords = (seat) => { const name = powerName(seat); return /^(Soviet Union|United States|United Kingdom)$/.test(name) ? `the ${name}` : name; };
+/** A player's side; null for a neutral. */
+const sideOfPlayer = (player) => sideOf(powerOf(player));
+/**
+ * Why units cannot go to a place that is not in reach: the land of a power the seat is at peace with says so. On this
+ * engine war is declared in a step of its own, before the attack moves, and not by sending units.
+ */
+function whyNot(zone, short = false) {
+  const q = raw?.question, owner = q ? peaceWith(raw.board, theirZone(zone, names), q.seat, raw.war, sideOfPlayer) : null;
+  if (!owner) return short ? `They cannot go to ${zoneName(zone)} from here now` : `They cannot go to ${zoneName(zone)} from here now.`;
+  if (short) return `At peace with ${inWords(owner)}`;
+  return q.phase === 'combat' ? `You are at peace with ${inWords(owner)}. War is declared at the start of your turn, before the attack moves.`
+    : `You are at peace with ${inWords(owner)}: your units do not enter its land.`;
+}
+const holder = (seat) => (inRoom ? roomHolder(seat) : whoHolds(info, seat, me));
+/** In a game's room: a person's seat is theirs by the room's word, whatever anyone is called. `open`: a person's seat nobody holds. */
+function roomHolder(seat) {
+  const kind = info.seats?.[seat] ?? 'person', s = info.room?.seats?.[POWER[seat]] ?? null;
+  return { kind, name: kind === 'person' ? s?.name ?? null : null, mine: info.mine.includes(seat), canChange: false, open: kind === 'person' && !s };
+}
+const mineNow = () => !!raw?.question && holder(raw.question.seat).mine;
+// A battle full-size over the map, with its dice thrown on screen (scene.js). It answers through `act`, like the panel.
+// (`scene`, further down, is a scene of the playback: one step of somebody's turn.)
+const fight = createScene({ host: document.getElementById('host'), R, POWER, UNIT, powerName, placeName,
+  isSea: (name) => { const id = ourZone(name, names); return !!id && isSeaZone(id); },
+  holds: (name, player) => { const id = ourZone(name, names); return !!id && !!powerOf(player) && game.zones?.[id]?.owner === powerOf(player); },
+  mine: (player) => holder(player).mine, turn: () => raw?.step?.player ?? null,
+  events: () => fights.events, question: () => (running && !waking && mineNow() ? raw.question : null), busy: () => acting,
+  act: (answer, saying) => act(answer, saying), losing: () => (losing ??= { killed: {}, hit: [] }),
+  logic: { lossesChoice, lossesAnswerOf, lossesFit, retreatChoices }, thing: (type) => (FACILITY[type] ? { icon: FACILITY[type][0], name: FACILITY[type][1] } : null), redraw: () => render() });
+// The card over the map before a battle (plan.js): who would face whom where the person has moved units in, and the
+// odds; and the same card for each battle when there is a choice of which to fight next.
+const seaName = (name) => { const id = ourZone(name, names); return !!id && isSeaZone(id); };
+/** The question on screen, if it is this person's attack moves. */
+const attackMoves = () => { const q = raw?.question; return running && !waking && !play && q?.kind === 'move' && q.phase === 'combat' && mineNow() ? q : null; };
+/** The places those moves attack, as the engine names them: units of the other side stand where this seat's have gone. */
+const plannedNow = () => {
+  const q = attackMoves(), side = q && sideOf(powerOf(q.seat));
+  return q ? plannedAt(q.made, raw.board, q.seat, (other) => !!side && sideOf(powerOf(other)) === side, q.planned) : [];
+};
+/** The places those moves send planes to bomb, by the engine's word: a raid is no battle, and has no card or odds. */
+const raidsNow = () => raidsAt(attackMoves()?.planned);
+/** The question on screen, if it is this person's choice of which battle to fight next. */
+const battleChoice = () => { const q = raw?.question; return running && !waking && !play && q?.kind === 'battle' && mineNow() ? q : null; };
+/** The battles a card can be opened for: those planned while moving, or the plain battles offered to choose from. */
+const cardPlaces = () => (attackMoves() ? plannedNow() : (battleChoice()?.battles ?? []).filter((b) => b.type === 'normal').map((b) => b.at));
+const fightAt = (b) => act(battleAnswer(b), `Fighting in ${placeName(b.at)}…`);
+const plan = createPlan({ host: document.getElementById('host'), board, R, POWER, UNIT, powerName, placeName,
+  zoneOf: (name) => ourZone(name, names), question: () => attackMoves() ?? battleChoice(), places: cardPlaces,
+  title: (at) => (battleChoice() ? (seaName(at) ? 'Sea battle to fight' : 'Battle to fight') : seaName(at) ? 'Planned sea battle' : 'Planned battle'),
+  action: (at) => { const b = battleChoice()?.battles.find((x) => x.at === at && x.type === 'normal'); return b ? { label: 'Fight this battle', run: () => fightAt(b) } : null; },
+  routes: (at) => (attackMoves()?.made ?? []).filter((m) => m.to === at).map((m) => [ourZone(m.from, names), ourZone(m.to, names)]).filter(([a, b]) => a && b),
+  landing: (at) => landedAt(attackMoves()?.made, at, seaName),
+  ask: (body) => net.ask(body), changed: () => render() });
+// The box where units were dropped (the original's, js/howmany.js): how many of them go, typed or stepped, and the order.
+// It counts what is picked itself, so the pieces on the map and the panel's rows count along with it.
+const unitWord = (type, n) => (type === 'marine' ? (n === 1 ? 'marine' : 'marines') : UNIT[type] && R.units[UNIT[type]] ? typeWord(blank, UNIT[type], n) : pieceName(type).toLowerCase());
+const howMany = new HowMany({
+  onSet: (key, n) => { if (dropNow()) { sel.counts[key] = n; askReach(); } },
+  onAll: () => { const d = dropNow(); if (!d) return; for (const l of linesOf(raw.board, sel.name, raw.question.seat)) if (d.keys.includes(l.key)) sel.counts[l.key] = l.count; askReach(); },
+  onRaid: (yes) => { const d = dropNow(); if (!d) return; extra = { ...extra, raid: yes ? d.raids[0]?.raid ?? true : null }; render(); }, // true: an escort, which names no target
+  onWay: (sea) => { if (dropNow()) { extra = { ...extra, way: sea }; render(); } },
+  onGo: async () => {
+    await reachOut; // a count that has just changed is asked about first: the order is what the engine allows of it
+    const d = dropNow(), spot = d && target === d.to ? reach?.entries.get(d.to) : null;
+    if (!spot || acting) return;
+    const orders = ordersNow(spot, linesOf(raw.board, sel.name, raw.question.seat)), there = zoneName(d.to);
+    if (orders.length) act(orders, sending(spot, orders, there));
+  },
+  onCancel: () => closeDrop(),
+});
+document.getElementById('host').append(howMany.el);
+/** The box at the drop point, if it is still about this question and the stack picked. */
+function dropNow() {
+  const q = raw?.question;
+  if (drop && !(running && !waking && !play && q?.kind === 'move' && q.id === drop.q && mineNow() && sel?.zone === drop.from)) drop = null;
+  return drop;
+}
+/** Puts the box away. The units stay picked. */
+function closeDrop() { drop = null; target = null; extra = {}; render(); }
+/** The orders that send what is picked to a place the engine offered, as the person has set them: a raid, or a ship chosen. */
+const ordersNow = (spot, all) => (extra.raid ? raidOrders(spot, sel.name, all, sel.counts, extra.raid) : ordersFor(spot, sel.name, all, sel.counts, wayNow(spot)).map((o) => ({ ...o, ...(extra.ship && !o.landing ? { ship: extra.ship } : {}) })));
+/** The way over the sea the person chose for a landing there (the sea to land from); null for the best one, or where there is no landing. */
+const wayNow = (spot) => spot?.landing?.find((w) => w.sea === extra.way) ?? null;
+/** What an order to a place is doing while it is sent. */
+const sending = (spot, orders, there) => (orders.some((o) => o.landing) ? `Landing in ${there}…` : spot.load ? `Boarding in ${there}…` : `Moving to ${there}…`);
+function renderDrop() {
+  const d = dropNow();
+  if (!d || acting) return howMany.hide();
+  const q = raw.question, attack = q.phase === 'combat', power = powerOf(q.seat), side = sideOf(power);
+  const spot = d.spot = reach?.entries.get(d.to) ?? d.spot; // while a changed count is asked about, the place as it was last known
+  d.raids = attack ? raidChoices(spot.group ?? Object.values(spot.parts).find((e) => e.raid), pieceName) : [];
+  // fighters may fly with a raid as its escort where planes could rise to meet it: with the bombers, or alone for a raid another move sends
+  const escorts = attack && linesOf(raw.board, sel.name, q.seat).some((l) => (sel.counts[l.key] ?? 0) > 0 && spot.parts[l.key]?.escort);
+  const view = dropView({ spot, there: zoneName(d.to), attack, lines: linesOf(raw.board, sel.name, q.seat), counts: sel.counts, keys: d.keys, name: pieceName, word: unitWord, raid: !!extra.raid,
+    way: wayNow(spot), place: placeName, defenders: attack ? standingAgainst(raw.board, theirZone(d.to, names), q.seat, (other) => !!side && sideOf(powerOf(other)) === side) : null });
+  howMany.show({ ...view, rows: view.rows.map((r) => ({ ...r, icon: pieceIcon(r.type, power) })), behind: '',
+    raid: d.raids.length ? { on: !!extra.raid, text: `Bomb its ${d.raids[0].label.toLowerCase()} instead${escorts ? ', fighters as escorts' : ''}` }
+      : escorts ? { on: !!extra.raid, text: 'Fly as escort to a bombing raid there instead' } : null });
+  placeDrop();
+}
+/** Beside the place they were dropped, wherever the map moves to; at the foot of the screen on a phone (app.css). */
+function placeDrop() { if (drop) boxAt(howMany.el, drop.at); }
+/** Puts a box beside a point of the map, inside the map's frame. */
+function boxAt(el, point) {
+  if (el.hidden) return;
+  const at = board.toScreen(point), w = board.el.clientWidth, ht = board.el.clientHeight, cw = el.offsetWidth, ch = el.offsetHeight, gap = 28;
+  const clamp = (v, most) => Math.max(10, Math.min(most, v));
+  const x = at.x + gap + cw + 10 <= w ? at.x + gap : at.x - gap - cw;
+  el.style.transform = `translate(${Math.round(clamp(x, w - cw - 10))}px, ${Math.round(clamp(at.y - ch / 3, ht - ch - 10))}px)`;
+}
+board.onCam = () => { plan.place(); placeDrop(); const p = placing?.put; if (p) boxAt(putBox.el, p.at); };
+const myPlayers = () => SEAT_ROWS.flatMap((r) => r.players).filter((p) => (info.seats?.[p] ?? 'person') === 'person' && holder(p).mine);
+
+/** What a look at the game showed, as one string: the screen is only drawn again when this changes. */
+const seen = () => JSON.stringify([running, kept, info, gone, asleep, waking, raw && [raw.answered, raw.busy, raw.over, raw.failed, raw.question, raw.step, rec.lines.length], trouble, gaveUp(), acting, me, seating]);
+let drawn = null;
+
+/**
+ * Looks at the game again, and looks again later while others are playing. Only one look is ever out: a second asked
+ * for meanwhile (the timer, the end of an answer) waits for it and then looks once more, so that no look's reply is
+ * laid over a newer one.
+ */
+function refresh() {
+  if (looking) { lookAgain = true; return looking; }
+  looking = look().finally(() => { looking = null; if (lookAgain) { lookAgain = false; refresh(); } });
+  return looking;
+}
+async function look() {
+  clearTimeout(timer);
+  try {
+    const asked = rec.lines.length, askedEvents = fights.next;
+    // In a room a look is quick: a game whose program is put away comes back at once, as the room last saw it
+    // (`waking`), and the look after it, which is not quick, wakes the program. The board is on screen meanwhile.
+    const got = await net.look(asked, askedEvents, wantAgain, !waking);
+    wantAgain = false;
+    show(got, asked, askedEvents);
+    misses = 0;
+    if (trouble?.from === 'look') trouble = null;
+  } catch (e) { waking = false; misses++; trouble = { from: 'look', text: e.message }; }
+  shown();
+}
+
+/**
+ * Takes in what a look showed: a look's own reply, or the one that came back with an answer.
+ * `asked`, `askedEvents`: where this page had the record when it was asked for.
+ */
+function show(got, asked, askedEvents) {
+  let fresh = null; // battle events newly taken in, for the scene: { from, first }
+  asleep = !!got.asleep; waking = !!got.waking;
+  ({ running, kept, asks } = got);
+  info = inRoom ? { ...roomSeats(got.room), people: {}, back: got.back ?? null, room: got.room ?? null }
+    : { seats: got.seats ?? {}, people: got.people ?? {}, back: got.back ?? null, room: null, mine: [] };
+  if (inRoom && got.room?.name) roomTitle = got.room.name;
+  if (got.war) lastWar = JSON.stringify(got.war); // what the room's next nudge says if nothing has moved since
+  if (got.state && !waking) { // the room's picture of a game being woken has no record with it
+    const key = `${got.epoch ?? ''}|${got.state.game ?? ''}`, before = fights.next;
+    rec = takeRecord(rec, key, got.state, asked);
+    // The game numbers its battle events for its whole life, whichever run of its program made them: they are not
+    // begun again when the record is (takeEvents tells another game by its count beginning again).
+    fights = takeEvents(fights, got.state, askedEvents);
+    fresh = got.state.eventsNext !== undefined && (!primed || fights.next !== before) ? { from: before, first: !primed || fights.next < before } : null;
+  }
+  take(got.state);
+  if (fresh) { primed = true; fight.news(fights.events.filter((e) => e.n >= fresh.from), fresh.first); }
+}
+
+// The top bar (the original's, js/game.js renderTop): the nine powers in the order they play, the one whose turn it
+// is lit and this person's marked; the turn's five phases; the round; and how the war stands in victory cities.
+const topBox = h('div.play-strip');
+who.after(topBox);
+function renderTop() {
+  const strip = running && raw && !waking ? turnStrip(raw.step, SEAT_ROWS, (player) => holder(player).mine) : null;
+  if (!strip) { clear(topBox); return; }
+  const seatOf = (row) => { const hold = holder(row.players[0]); return `${POWERS[row.power].name} · ${holderWords(hold.kind, hold.name)}${hold.mine && hold.kind === 'person' ? ' (you)' : ''}`; };
+  const v = victoryStatus(game), over = !!raw.over;
+  const cities = 'The Axis win holding 8 victory cities in Europe or 6 in the Pacific, and one of their own capitals. The Allies win holding Berlin, Rome and Tokyo, and one of their own.';
+  clear(topBox).append(h('div.top-sep'),
+    h('div.turnstrip', { role: 'list', 'aria-label': 'The powers, in the order they play' }, strip.chips.map((c, i) => h(`div.tp${over ? '' : `${c.on ? '.active' : ''}${c.done ? '.done' : ''}`}${c.mine ? '.mine' : ''}`,
+      { role: 'listitem', title: seatOf(SEAT_ROWS[i]), 'aria-label': `${seatOf(SEAT_ROWS[i])}${c.on && !over ? ': playing now' : ''}` }, emblem(c.power)))),
+    over ? h('div.phasebar.final', h('span.on', 'Game over')) : h('div.phasebar', strip.phases.map((p) => h(`span${p.on ? '.on' : p.past ? '.past' : ''}`, p.name))),
+    h('div.top-right',
+      h('div.stat', h('b.num', `R${strip.round}`), h('small', over ? 'Final round' : 'Round')),
+      (v.theatres ?? []).map((t) => h('div.stat', { title: cities }, h('b.num', `${t.held}/${t.target}`), h('small', `Axis · ${t.name.replace('the ', '')}`))),
+      h('div.stat', { title: cities }, h('b.num', `${v.capitalsTaken}/3`), h('small', 'Axis capitals taken'))));
+}
+
+/**
+ * Says whose turn it is when it is this person's, as the original does: in the tab's title, on a banner over the map
+ * as the turn begins, and with a chime for those who asked for one (the same switch as the original's, kept on this device).
+ */
+function tellTurn() {
+  const at = running && raw && !waking ? turnOf(raw, SEAT_ROWS.flatMap((r) => r.players)) : null;
+  if (at) turnWas = turnNews(turnWas, at, myPlayers());
+  const yours = !!at && turnWas.yours;
+  document.title = [yours ? `Your turn: ${powerName(turnWas.power)}` : '', roomTitle, 'Global Front 1940'].filter(Boolean).join(' · ');
+  if (!at) return;
+  if (!turnWas.yours) turnBanner?.remove();
+  if (turnWas.banner) {
+    turnBanner?.remove();
+    turnBanner = h('button.turn-banner', { type: 'button', 'aria-live': 'polite', on: { click: () => turnBanner.remove(), animationend: (e) => { if (e.animationName === 'banner-out') e.currentTarget.remove(); } } },
+      h('span', { 'aria-hidden': 'true' }, emblem(powerOf(turnWas.power))), h('b', `Your turn: ${powerName(turnWas.power)}`), h('span', `Round ${at.round}`));
+    document.body.append(turnBanner);
+  }
+  // one whose tab is behind another is called at once
+  if ((turnWas.sound || (turnWas.yours && document.hidden)) && chimedFor !== turnWas.key) { chimedFor = turnWas.key; if (sound.on) chime(); }
+}
+
+/** After anything was taken in: the screen, and when to look next. */
+function shown() {
+  clearTimeout(timer);
+  try { if (seen() !== drawn) render(); } catch (e) { console.error(e); } // a look that shows nothing new leaves the screen, and what has the focus, alone
+  try { tellTurn(); } catch (e) { console.error(e); }
+  try { renderTop(); } catch (e) { console.error(e); }
+  if (waking) { timer = setTimeout(refresh, 0); return; } // the board is up: now the look that wakes the program
+  tellSeen();
+  // In a room the room says when something has changed, so a page left open asks nothing (and the game's program can be
+  // put away): only a page whose line is down looks by the clock, and one whose last look failed, later each time and
+  // in the end not at all. An answer that was refused stays on the screen; it is no reason to look. At the bridge: often while others play, now and then
+  // while this person's own question is open, in case it was answered from elsewhere. A copy that is behind the engine's
+  // record (it was emptied, or dropped back) is brought up to date at once.
+  const wait = lookAgainIn({ inRoom, connected: !!line?.connected(), running, trouble: trouble?.from ?? null, misses, asked: !!raw?.question,
+    behind: !!raw && rec.lines.length < (raw.logNext ?? 0), waiting: !!(running && raw && !raw.over && !raw.failed && !mineNow()) });
+  if (wait !== null) timer = setTimeout(refresh, wait);
+}
+
+/** In a room: this person is at the page and it is their turn, so no email is needed. Said once a turn, and only by a page that is being looked at. */
+function tellSeen() {
+  if (!inRoom || !mineNow() || document.visibilityState !== 'visible') return;
+  const key = `${raw.step?.round}:${raw.step?.player}`;
+  if (key === toldSeen || !line?.connected()) return;
+  toldSeen = key;
+  line.tell({ t: 'seen', turn: key });
+}
+
+function take(state) {
+  raw = state;
+  if (!state) { game = blank; unknown = []; missing = []; qid = null; return; }
+  ({ game, unknown, missing } = toOurs(state, names, engine));
+  // how much of this game's record this person had seen, from before this tab was opened
+  const key = `gf.seen|${state.game ?? ''}|${me}`;
+  if (key !== seenKey) { seenKey = key; seenAt = Number(kept1(longStore, key)) || 0; card = null; stopPlay(); }
+  if (seenAt > (state.logNext ?? 0)) seenAt = 0; // the record is shorter than what was seen: a phase was started again, or it is another game under an old name
+  const q = state.question;
+  if ((q?.id ?? null) === qid) return;
+  qid = q?.id ?? null;
+  target = null; extra = {}; warned = new Set();
+  const again = staysPicked(q); // a refused answer keeps what was picked
+  if (!again) { sel = null; reach = null; losing = null; placing = null; picking = {}; if (q?.kind !== 'purchase') { cart = {}; repairs = {}; } }
+  // What the question's own panel starts from is set at once, before anything below puts the rest off: its panel is
+  // drawn even while the page is still catching up with the record. A placing's places are asked for once it is taken up.
+  const start = running && mineNow() ? startPicks(q) : {};
+  if (start.losing) losing ??= start.losing;
+  if (start.placing) placing ??= { type: q.toPlace[placeKind] > 0 ? placeKind : start.placing.type, places: new Map(), asking: true, put: null };
+  if (!q || !running || !mineNow() || rec.lines.length < (state.logNext ?? 0)) { if (q && mineNow()) qid = null; return; } // with the record behind, or the game still being woken, the question is taken up at the next look
+  openCard();
+  // An attack move just made: the card of the battle it plans opens over the map. Not for moves found already made
+  // when the page opens, nor for one taken back.
+  const phase = q.kind === 'move' ? `${state.step?.round}|${q.seat}|${q.phase}` : null, n = q.made?.length ?? 0;
+  if (phase && phase === madeAt.phase && n > madeAt.n) { const to = q.made.at(-1)?.to; if (to && plannedNow()[0] === to) plan.look(to); }
+  madeAt = { phase, n };
+  if (q.kind === 'losses' || q.kind === 'retreat') { const id = ourZone(q.site, names); if (id) board.centerOn(id); }
+  if (q.kind === 'place') { placing = { type: placing.type, places: new Map(), put: null }; askPlaces(); }
+  if (q.kind === 'move' && sel) {
+    // the same selection, asked about afresh for the new question; lines that have gone are no longer picked
+    const here = linesOf(raw.board, sel.name, q.seat);
+    sel.counts = Object.fromEntries(here.map((l) => [l.key, Math.min(sel.counts[l.key] ?? 0, l.count)]));
+    if (here.length) askReach(); else { sel = null; reach = null; }
+  }
+}
+
+/** This person has seen the record as far as it goes. */
+function markSeen() {
+  seenAt = rec.lines.length;
+  if (seenKey) keep1(longStore, seenKey, String(seenAt));
+}
+
+/**
+ * Sends an answer, or several one after the other. A refusal stops the rest. In a room the game comes back with the
+ * answer (the look that would have followed it), so nothing more is asked; otherwise the page looks again.
+ */
+async function act(answers, saying) {
+  if (acting || !raw?.question) return;
+  acting = saying; trouble = null; target = null; card = null; stopPlay(); markSeen(); render();
+  let id = raw.question.id, view = null, at = null;
+  const seat = raw.question.seat;
+  missed = null;
+  try {
+    for (const answer of [answers].flat()) {
+      at = { log: rec.lines.length, events: fights.next };
+      const reply = await net.answer(id, answer, me, at);
+      view = reply.view ?? null;
+      if (reply.taken !== 'applied') { trouble = { from: 'act', text: 'The game had already moved on. That was not sent again.' }; break; }
+      const next = (view?.state ?? reply.state)?.question;
+      if (!next || refusal(next) || next.seat !== seat) break;
+      id = next.id;
+    }
+  } catch (e) { view = null; trouble = { from: 'act', text: e.message }; }
+  acting = null;
+  // No game came back (a computer plays on, or something went wrong), or a look is out that would be laid over it: look.
+  if (!view || looking) { await refresh(); return; }
+  show(view, at.log, at.events);
+  shown();
+  if (missed !== null && missed !== lastWar) refresh(); // a nudge that came meanwhile tells of something else
+}
+
+/** Any other call that changes the game: a new one, carrying on, going back. `what`: the bridge's address for it, or the call itself. */
+async function begin(what, body, saying, fresh = false) {
+  if (acting) return;
+  acting = saying; trouble = null; render();
+  try {
+    await (typeof what === 'function' ? what() : net.begin(what, body));
+    if (fresh) { seenKey = null; setup = false; }
+    qid = null; cart = {}; repairs = {}; sel = null; target = null; card = null; stopPlay();
+  } catch (e) { trouble = { from: 'act', text: e.message }; }
+  acting = null;
+  await refresh();
+}
+
+/** Gives a seat to someone else. It goes at once, even while a computer is answering: the bridge stops it between two questions. */
+async function giveSeat(player, to, saying) {
+  // A change can be asked for while an earlier one is still out (a seat handed to a computer, then taken back while
+  // it plays): the bridge makes them in turn, and the later one stops the computer between two questions.
+  seatsOut++; seating = saying; trouble = null; render();
+  try { await net.seat(player, to); qid = null; } catch (e) { trouble = { from: 'act', text: e.message }; }
+  if (--seatsOut === 0) seating = null;
+  await refresh();
+}
+
+// ---- moving
+function clickZone(zone, piece = null, more = false) {
+  const q = raw?.question;
+  if (play) { stopPlay(); render(); }
+  if (acting || !running || !q || !mineNow()) return; // nor while the game is being woken: its picture is not yet the game
+  if (q.kind === 'move') {
+    // a click beside the box at the drop point only puts it away: no order goes out by accident
+    if (dropNow()) return closeDrop();
+    // a place in reach is only marked: the move is sent when the person says yes in the panel
+    if (sel && reach?.entries.has(zone)) { target = zone; extra = {}; render(); return; }
+    // a place where a battle is planned shows its card; a click anywhere else puts the card away
+    const name = theirZone(zone, names);
+    if (name && plannedNow().includes(name)) plan.look(name); else plan.close();
+    select(zone, piece, more);
+  } else if (q.kind === 'battle') {
+    // a battle's mark on the map shows its card, which has the button that fights it; a click anywhere else puts the card away
+    const name = theirZone(zone, names);
+    if (name && cardPlaces().includes(name)) plan.look(name); else plan.close();
+    render();
+  } else if (q.kind === 'place') {
+    // a click beside the box only puts it away; a click on an outlined place opens the box there
+    if (putNow()) return closePut();
+    openPut(zone);
+  }
+}
+
+/** Selects the person's own stack in a zone, or clears the selection if they have none there. */
+function select(zone, piece = null, more = false) {
+  const q = raw.question, name = theirZone(zone, names), here = name ? linesOf(raw.board, name, q.seat) : [];
+  // one of the person's own pieces clicked: that kind alone, or with shift one more of it; open ground: the stack
+  const kind = piece?.owner === powerOf(q.seat) ? clickCounts(here, sel?.zone === zone ? sel.counts : null, piece, more) : null;
+  sel = here.length ? { zone, name, counts: kind ?? startCounts(here) } : null;
+  reach = null; target = null; extra = {}; drop = null;
+  render();
+  if (sel) askReach();
+}
+
+/**
+ * Asks where the selection can go. First as one group: some moves are only allowed together (mechanized infantry
+ * blitz with tanks). Then each line on its own, because they seldom go the same way (AA guns don't move to attack,
+ * tanks go further than infantry, planes fly over the sea, ships sail and the units aboard them land). A reply for an
+ * older question or selection is thrown away.
+ */
+async function askReach() {
+  const q = raw.question, from = sel.name, key = reachKey(q.id, from, sel.counts);
+  const here = linesOf(raw.board, from, q.seat).filter((l) => (sel.counts[l.key] ?? 0) > 0);
+  const pointed = dropNow()?.to ?? (reach?.entries.has(target) ? target : null); // the place pointed at stays pointed at, if what is picked now can still go there
+  reach = { key, entries: new Map(), stuck: [], note: null, asking: true };
+  target = null;
+  if (!here.length) { reach = { key, entries: new Map(), stuck: [], note: 'Pick at least one unit.' }; return render(); }
+  render();
+  const found = { key, entries: new Map(), stuck: [], note: null };
+  const stale = () => reach?.key !== key || raw?.question?.id !== q.id;
+  const spotAt = (e) => {
+    const id = ourZone(e.to, names);
+    if (!id) return null;
+    if (!found.entries.has(id)) found.entries.set(id, { group: null, parts: {}, battle: false, takes: [], load: false, unload: false });
+    const spot = found.entries.get(id);
+    spot.battle ||= e.battle; spot.takes = [...new Set([...spot.takes, ...e.takes])];
+    spot.load ||= !!e.load; spot.unload ||= !!e.unload;
+    return spot;
+  };
+  const asking = (some) => ({ what: 'reach', from, ...pickOf(some, sel.counts) });
+  // One ask about a selection is out at a time, so that quick changes of mind do not pile up at the rules program: this
+  // one waits for the one before it, and is not sent at all if a newer selection has been asked about meanwhile.
+  const before = reachOut;
+  let done;
+  reachOut = new Promise((r) => { done = r; });
+  try {
+    await before;
+    if (stale()) return;
+    // all of it in one go: a room takes the asks in one call, so a stack of five kinds is one trip and not six
+    const group = here.length > 1 ? [asking(here)] : [];
+    // land units picked may also cross the sea: the engine says where its troopships could land them, in the same trip
+    // tanks and mechanized infantry picked among others are asked about as a pair too: only beside tanks do mechanized infantry blitz
+    const pair = q.phase === 'combat' ? blitzPair(here, sel.counts) : null;
+    const men = noLandings ? [] : landingLines(here), asks = [...group, ...here.map((line) => asking([line])), ...(pair ? [{ what: 'reach', from, ...pickOf(pair.lines, pair.counts) }] : [])];
+    let replies, shores = null;
+    try { replies = await net.asks(q.id, men.length ? [...asks, { what: 'landings', from, ...pickOf(men, sel.counts) }] : asks); if (men.length) shores = replies.pop().landings; }
+    catch (e) {
+      // a rules program from before landings could be asked about: the rest is asked without it, from now on
+      if (!men.length || !/landings/.test(e.message)) throw e;
+      noLandings = true;
+      replies = await net.asks(q.id, asks);
+    }
+    if (stale()) return;
+    if (group.length) for (const e of replies[0].reach) { const spot = spotAt(e); if (spot) spot.group = e; }
+    here.forEach((line, i) => {
+      const reply = replies[group.length + i];
+      if (!reply.reach.length) found.stuck.push(line.key);
+      for (const e of reply.reach) { const spot = spotAt(e); if (spot) spot.parts[line.key] = e; }
+    });
+    if (pair) for (const e of replies[group.length + here.length].reach) { const spot = spotAt(e); if (spot && !spot.group && !spot.parts.mech_infantry) spot.pair = e; }
+    for (const [to, ways] of landingWays(shores)) {
+      const id = ourZone(to, names), spot = id ? found.entries.get(id) ?? null : null;
+      // what can get there by a plain move goes that way: a landing is for the land units that cannot
+      if (!id || (spot && (spot.group || men.every((l) => spot.parts[l.key])))) continue;
+      const at = spot ?? { group: null, parts: {}, battle: false, takes: [], load: false, unload: false };
+      at.landing = ways; at.unload = true; at.battle ||= ways[0].battle; at.takes = [...new Set([...at.takes, ...ways[0].takes])];
+      found.entries.set(id, at);
+    }
+    if (!found.entries.size) found.note = 'None of these can move from here now.';
+  } catch (e) {
+    if (e.status === 409) return refresh(); // the question has moved on: look again, and the selection is asked about afresh
+    found.note = e.message; found.entries.clear();
+  } finally { done(); }
+  if (stale()) return;
+  reach = found;
+  if (pointed && !target && found.entries.has(pointed)) { target = pointed; if (!dropNow()) extra = {}; }
+  // what is left in the box cannot go there after all: it is put away, with the reason
+  else if (dropNow() && !found.entries.has(drop.to)) { toast(found.note ?? `They cannot go to ${zoneName(drop.to)} from here now.`, 'error'); drop = null; extra = {}; }
+  render();
+}
+
+// ---- dragging: the same move as clicking a stack and then a place, made in one go
+/**
+ * A press on the map at `zone` is being dragged: what comes along, for the board to carry (its `lift`), or null when the
+ * map itself moves. A press on one of the person's own pieces takes that kind, or all that is picked there; open ground
+ * takes along only what is already picked. A finger moves units only by their pieces: it needs the ground to move the map.
+ * The engine is asked where they can go as they are lifted; dropped on such a place they are pointed at it, and the
+ * panel asks how many go. One unit on its own just goes.
+ */
+function grab(zone, piece, touch) {
+  const q = raw?.question;
+  if (!zone || play || acting || !running || !q || q.kind !== 'move' || !mineNow()) return null;
+  const power = powerOf(q.seat), own = piece?.owner === power ? piece : null;
+  if (touch && !own) return null;
+  const name = theirZone(zone, names), here = name ? linesOf(raw.board, name, q.seat) : [];
+  const counts = dragCounts(here, sel?.zone === zone ? sel.counts : null, own);
+  if (!counts || !total(counts)) return null;
+  const same = sel?.zone === zone && reach && !reach.asking && !reach.note && reach.key === reachKey(q.id, name, counts); // already asked about and answered, after a click
+  sel = { zone, name, counts };
+  target = null; extra = {}; drop = null;
+  const asked = same ? Promise.resolve() : askReach();
+  if (same) render();
+  const mine = () => sel?.zone === zone && sel.counts === counts && raw?.question?.id === q.id; // nothing else has been picked since
+  const going = here.filter((l) => counts[l.key] > 0);
+  const what = {
+    ghost: h('div.carry-pcs', going.slice(0, 3).map((l) => h('span', pieceIcon(l.type, power), h('b.num', counts[l.key]))), going.length > 3 ? h('span.more', `+${going.length - 3}`) : null),
+    aim(z) {
+      if (z === zone || !mine()) return null;
+      if (!reach || reach.asking) return { kind: 'move', text: 'Working out where they can go…' };
+      const spot = reach.entries.get(z);
+      return spot ? dropWords(spot, zoneName(z), q.phase === 'combat') : { kind: 'no', text: reach.note ?? whyNot(z, true) };
+    },
+    cancel: () => render(), // put back: they stay picked
+    async drop(z, e) {
+      const at = e?.clientX === undefined ? null : board.toMap(e.clientX, e.clientY); // where they were let go, on the map
+      await asked;
+      if (!mine() || !z || z === zone) return render();
+      const spot = reach?.entries.get(z);
+      if (!spot) { toast(reach?.note ?? whyNot(z), 'error'); return render(); }
+      target = z; extra = {};
+      const orders = ordersFor(spot, name, here, counts), entry = spot.group ?? Object.values(spot.parts)[0];
+      const choice = (q.phase === 'combat' && raidChoices(spot.group ?? Object.values(spot.parts).find((e) => e.raid), pieceName).length) || (spot.load && shipChoices(entry, pieceName).length) || orders.some((o) => o.landing) || (q.phase === 'combat' && escortOnly(spot, here, counts));
+      // one unit on its own, with nothing to choose, just goes; anything more is asked about in the panel. A landing is always asked about: it is several moves.
+      if (total(counts) === 1 && orders.length === 1 && !choice) return act(orders, `${dropWords(spot, zoneName(z), q.phase === 'combat').text}…`);
+      // the box where they were dropped asks how many go; the panel says the same
+      drop = { q: q.id, from: zone, to: z, at: at ?? board.g?.zones[z]?.anchor ?? [0, 0], spot, keys: Object.keys(goingTo(spot, here, counts)), raids: [] };
+      if (!drop.keys.length) drop.keys = going.map((l) => l.key);
+      render();
+      howMany.focus(touch);
+    },
+  };
+  // the answer about where they can go comes while they are held: the tag beside them, and the place under them, follow
+  asked.then(() => { const c = board.carry; if (c?.drop === what.drop) { c.zone = undefined; board.carryTo(c.x, c.y); } });
+  return what;
+}
+
+/** Asks where everything still to place can go: one answer says it for every kind, and the room each place has. */
+async function askPlaces() {
+  const q = raw.question, key = reachKey(q.id, 'place', q.toPlace);
+  placing = { ...placing, key, places: new Map(), note: null, asking: true, put: null };
+  if (!total(q.toPlace)) { placing = { ...placing, asking: false }; return render(); }
+  render();
+  let found;
+  try {
+    const reply = await net.ask({ id: q.id, what: 'places', units: Object.fromEntries(Object.entries(q.toPlace).filter(([, n]) => n > 0)) });
+    found = { places: new Map(reply.places.map((p) => [ourZone(p.at, names), p]).filter(([id]) => id)), note: reply.places.length ? null : 'Nowhere can take these just now.' };
+  } catch (e) {
+    if (e.status === 409) return refresh();
+    found = { places: new Map(), note: e.message };
+  }
+  if (placing?.key !== key || raw?.question?.id !== q.id) return;
+  placing = { ...placing, ...found, asking: false };
+  showPlaces();
+  render();
+}
+/** As a placing begins, the places are brought into view: the map may still be where the last battle was. */
+function showPlaces() {
+  const q = raw.question, key = `${raw.step?.round}|${q.seat}`, ids = [...placing.places.keys()], lands = ids.filter((id) => !isSeaZone(id));
+  if (placesShownFor === key || !ids.length) return;
+  placesShownFor = key;
+  if (!board.lod || !board.sees(ids)) board.show(lands.length ? lands : ids, board.minK() * 4.5);
+}
+
+// The box at a place where units are put (the original's, js/howmany.js and js/placing.js): which of what was bought
+// goes there, and how many. The kind put on the place gets all there is room for; the person adds the others.
+const putBox = new HowMany({
+  onSet: (key, n) => { const p = putNow(); if (!p) return; p.want = putSet(putRows(placing.places.get(p.zone), p.want), key, n); render(); },
+  onAll: () => { const p = putNow(); if (!p) return; p.want = putAll(placing.places.get(p.zone)); render(); },
+  onRaid: () => {}, onWay: () => {},
+  onGo: () => {
+    const p = putNow(), spot = p && placing.places.get(p.zone), answer = spot && putAnswer(spot, putRows(spot, p.want));
+    if (answer && !acting) act(answer, `Placing in ${zoneName(p.zone)}…`);
+  },
+  onCancel: () => closePut(),
+});
+document.getElementById('host').append(putBox.el);
+/** The box at a place, if it is still about this placing and a place that takes something. */
+function putNow() {
+  const q = raw?.question;
+  if (placing?.put && !(running && !waking && !play && q?.kind === 'place' && mineNow() && placing.places.has(placing.put.zone))) placing.put = null;
+  return placing?.put ?? null;
+}
+function closePut() { if (placing) placing.put = null; render(); }
+/** The kind picked: its places are outlined on the map. */
+function pickKind(type) { if (!placing) return; placeKind = placing.type = type; placing.put = null; render(); }
+/**
+ * A place was clicked, or a kind dropped on it: the box opens there for the kind picked. One unit with nothing to
+ * choose about it just goes. A place that does not take the kind does nothing.
+ */
+function openPut(zone, at = null, touch = TOUCHY) {
+  const q = raw?.question, spot = placing?.places.get(zone);
+  if (acting || q?.kind !== 'place' || !spot || !((spot.kinds?.[placing.type] ?? 0) > 0)) return;
+  const rows = putRows(spot, putWant(placing.type));
+  if (putsAtOnce(rows)) { act(putAnswer(spot, rows), `Placing in ${zoneName(zone)}…`); return; }
+  placing.put = { zone, at: at ?? board.g?.zones[zone]?.anchor ?? [0, 0], want: putWant(placing.type) };
+  render();
+  putBox.focus(touch, placing.type);
+}
+function renderPut() {
+  const p = putNow();
+  if (!p || acting) return putBox.hide();
+  const power = powerOf(raw.question.seat), spot = placing.places.get(p.zone), rows = putRows(spot, p.want), there = zoneName(p.zone);
+  p.want = Object.fromEntries(rows.map((r) => [r.type, r.n]));
+  putBox.show({ kind: 'move', title: `Place in ${there}`, against: '', order: putWords(rows, there, unitWord), note: putNote(spot, there), warn: '', behind: '', raid: null, steps: null, ways: null,
+    rows: rows.map((r) => ({ key: r.key, name: pieceName(r.type), icon: pieceIcon(r.type, power), n: r.n, max: r.max })) });
+  boxAt(putBox.el, p.at);
+}
+/** A kind of unit is dragged from the panel's list onto the map. */
+function dragBought(e, type) {
+  if (e.button !== 0 || e.pointerType === 'touch') return; // a finger scrolls the list: tap the unit, then the place
+  const x0 = e.clientX, y0 = e.clientY, stop = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', stop); };
+  const move = (m) => {
+    if (Math.abs(m.clientX - x0) + Math.abs(m.clientY - y0) < 6) return;
+    stop();
+    const q = raw?.question;
+    if (acting || !running || q?.kind !== 'place' || !mineNow() || !placing) return;
+    pickKind(type);
+    const takes = (z) => (placing?.places.get(z)?.kinds?.[type] ?? 0) > 0;
+    board.bring({
+      ghost: h('div.carry-pcs', h('span', pieceIcon(type, powerOf(q.seat)), h('b.num', String(q.toPlace[type])))),
+      aim: (z) => (takes(z) ? { kind: 'move', text: `Place in ${zoneName(z)}` } : { kind: 'no', text: 'Not here: the places are outlined' }),
+      drop: (z, up) => { if (takes(z)) openPut(z, board.toMap(up.clientX, up.clientY), false); else toast(`${pieceName(type)} cannot be placed in ${zoneName(z)}.`, 'error'); },
+    }, m);
+  };
+  addEventListener('pointermove', move); addEventListener('pointerup', stop);
+}
+
+/** Ends a phase, after a yes that names whatever would be lost. */
+async function endPhase(q, question, yes, saying) {
+  let warnings = [];
+  try {
+    const risks = q.kind === 'move' || q.kind === 'place' ? await net.ask({ id: q.id, what: 'risks' }).catch(() => null) : null;
+    if (raw?.question?.id !== q.id) return;
+    warnings = warningsFor(q, risks, raw.board, placeName, pieceName);
+  } catch { /* with no word from the engine the plain question is asked */ }
+  warned = new Set(warnings.flatMap((w) => w.places).map((name) => ourZone(name, names)).filter(Boolean));
+  if (warned.size) render();
+  const ok = await ask(warnings.length ? `${warnings.map((w) => w.text).join(' ')} ${question}` : question, yes, 'Cancel', { danger: warnings.some((w) => w.kind === 'land') });
+  warned = new Set();
+  if (ok && raw?.question?.id === q.id) act({ done: true }, saying); else render();
+}
+
+// ---- the card, and the playback
+/** The card for what has happened since this person last looked, when a question opens for them. */
+function openCard() {
+  if (seenAt >= rec.lines.length) { card = null; return; }
+  // from where this person last looked: what others did, and what was done with their own seats while they were away
+  const recap = recapOf(rec.lines.slice(seenAt), rec.steps, seenAt, myPlayers(), { fromSeen: seenAt > 0 });
+  // Britain is two players in the engine: the card says which half
+  const name = (player) => (player === 'UK_Pacific' ? 'United Kingdom, the Pacific half' : powerName(player));
+  card = recap.empty ? null : { from: recap.since, opening: recap.opening, powers: words(recap, { name, place: placeName, unit: (kind, n) => `${n} ${pieceName(kind)}` }) };
+  if (card) lastCard = card; else markSeen();
+}
+/** A scene of the record, as what the board draws: moves as arrows, and the places fought over. */
+function drawScene(scene) {
+  const zone = (name) => ourZone(name, names);
+  const moves = arrowsOf(scene.moves, { owner: powerOf(scene.player), phase: scene.kind === 'noncombat' ? 'noncombat' : 'combat', zone, unit: (type) => UNIT[type] ?? null });
+  const fights = new Set([...scene.battles, ...scene.took.map((t) => t.place)].map(zone).filter(Boolean));
+  return { moves, fights };
+}
+function startPlay(from) {
+  stopPlay();
+  const scenes = scenesOf(rec.moved, rec.steps, rec.lines, 0, from);
+  if (!scenes.length) return;
+  play = { scenes, i: 0, paused: still, timer: null };
+  showScene();
+}
+function showScene() {
+  clearTimeout(play.timer);
+  const scene = play.scenes[play.i], at = ourZone(scene.battles[0] ?? scene.moves[0]?.to ?? scene.took[0]?.place, names);
+  if (at) board.centerOn(at);
+  render();
+  if (!play.paused) play.timer = setTimeout(nextScene, 1600);
+}
+function nextScene() { if (!play) return; if (play.i + 1 >= play.scenes.length) { stopPlay(); render(); } else { play.i++; showScene(); } }
+function stopPlay() { if (play) clearTimeout(play.timer); play = null; }
+
+// ---- the screen
+function render() {
+  drawn = seen();
+  drawGame(game);
+  who.textContent = me ? `You are ${me}` : '';
+  const q = raw?.question, mine = mineNow();
+  let hl = { selected: null, reach: new Set(), foes: new Set() };
+  const others = running && raw && !raw.over && !mine ? scenesOf(rec.moved, rec.steps, rec.lines, 0, rec.steps.findLast((s) => s.player === raw.step?.player && s.round === raw.step?.round && /Move$/.test(s.step))?.at ?? rec.lines.length).at(-1) : null;
+  const scene = play ? play.scenes[play.i] : others;
+  if (scene) { const drawnScene = drawScene(scene); hl = { selected: null, reach: new Set(), foes: new Set(), moves: drawnScene.moves, fights: drawnScene.fights, battles: drawnScene.fights }; }
+  else if (mine && q.kind === 'move' && sel) {
+    hl.selected = sel.zone;
+    // nothing is an attack in the non-combat phase (a plane may stop over a sea the enemy holds; it does not fight there)
+    for (const [id, e] of reach?.entries ?? []) { hl.reach.add(id); if (q.phase === 'combat' && (e.battle || e.takes.length)) hl.foes.add(id); }
+  } else if (mine && q.kind === 'place' && placing) {
+    // the places that take the kind picked are outlined; the one whose box is open is marked
+    hl.reach = new Set([...placing.places].filter(([, p]) => (p.kinds?.[placing.type] ?? 0) > 0).map(([id]) => id));
+    hl.selected = placing.put?.zone ?? null;
+  }
+  else if (mine && ['losses', 'retreat', 'confirm', 'pickPlace', 'pickUnits'].includes(q.kind)) hl.selected = ourZone(q.site ?? q.at, names);
+  else if (mine && q.kind === 'battle') { hl.foes = new Set((q.battles ?? []).map((b) => ourZone(b.at, names)).filter(Boolean)); hl.battles = hl.foes; hl.selected = plan.at ? ourZone(plan.at, names) : null; }
+  for (const id of warned) hl.foes.add(id);
+  if (!scene) hl.planned = new Set([...plannedNow(), ...raidsNow()].map((name) => ourZone(name, names)).filter(Boolean)); // the battles, and the raids, the attack moves so far plan
+  // one's own moves of this phase stay drawn on the map as they are made, as the original draws them: the attacks in the attack colour
+  if (!scene && mine && q.kind === 'move') hl.moves = arrowsOf(q.made, { owner: powerOf(q.seat), phase: q.phase, zone: (name) => ourZone(name, names), unit: (type) => UNIT[type] ?? null });
+  // the mover's own pieces on the map, and which of them are picked: outlined, and counted "3/4", as in the original
+  board.setPick(!scene && mine && q.kind === 'move' ? { owner: powerOf(q.seat), zone: sel?.zone ?? null, counts: sel ? pickedOurs(linesOf(raw.board, sel.name, q.seat), sel.counts) : {} } : {});
+  board.setHighlights(hl);
+  // what has been placed this turn is marked on the map: "+N new" under the stack, as in the original
+  board.setRisk(!scene && mine && q.kind === 'place' ? placedMarks(q.made, { zone: (name) => ourZone(name, names), unit: (type) => UNIT[type] ?? null, name: pieceName, owner: powerOf(q.seat) }) : {});
+
+  // Built first, then put on the page: a part that throws leaves the old panel standing and says so, never a blank one.
+  let parts;
+  try { parts = [head(), note(), playBar(), cardBox(), ...body(), placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), chimeSwitch(), odd()].filter(Boolean); }
+  catch (e) { console.error(e); parts = [h('div.note.bad', { role: 'alert' }, 'This panel could not be drawn. The game is unharmed; it is tried again at the next look.')]; drawn = null; }
+  // The whole panel is made anew, so what had the focus is found again: the same kind of control with the same words.
+  const mark = (el) => `${el.tagName}|${el.id || el.getAttribute('aria-label') || el.textContent.slice(0, 60)}`;
+  const active = document.activeElement, had = active && panel.contains(active) ? mark(active) : null;
+  const nth = had ? [...panel.querySelectorAll(active.tagName)].filter((el) => mark(el) === had).indexOf(active) : -1;
+  clear(panel).append(...parts);
+  if (had) { const same = [...panel.querySelectorAll(active.tagName)].filter((el) => mark(el) === had); (same[nth] ?? same[0])?.focus({ preventScroll: true }); }
+  drawLog();
+  try { fight.render(); } catch (e) { console.error(e); } // a scene that cannot be drawn leaves the panel, which asks the same question
+  try { plan.render(); } catch (e) { console.error(e); } // nor does a card that cannot be drawn stop the moves
+  try { renderDrop(); } catch (e) { console.error(e); }  // nor the box where units were dropped: the panel asks the same
+  try { renderPut(); } catch (e) { console.error(e); }   // nor the box at a place where units are put
+}
+
+function drawLog() {
+  const atEnd = logBox.scrollHeight - logBox.scrollTop - logBox.clientHeight < 40;
+  const from = Math.max(0, rec.lines.length - 300), rows = [];
+  for (const turn of turnsOf(rec.lines.slice(from), rec.steps, from)) {
+    if (!turn.lines.length) continue;
+    if (turn.player) rows.push(h('div.play-step', `Round ${turn.round} · ${powerName(turn.player)}${STEP[turn.kind] ? ` · ${STEP[turn.kind]}` : ''}`));
+    for (const line of turn.lines) rows.push(h(line.startsWith('  ') ? 'div' : 'div.ev', line));
+  }
+  clear(logBox).append(...rows);
+  if (atEnd) logBox.scrollTop = logBox.scrollHeight;
+}
+
+function head() {
+  if (inRoom && (gone || !running || !raw)) return h('div.play-head', h('h2', gone ? 'No such game' : asleep ? `${info.room?.name ?? 'This game'} is resting` : info.room?.name ?? 'Opening the game'));
+  if (!running || !raw) return h('div.play-head', h('h2', 'No game is running'), h('p.dim', 'Choose who sits where, then start.'));
+  const q = raw.question, step = raw.step;
+  if (raw.failed) return h('div.play-head', h('h2', 'The game has stopped'), h('p.turn', `Round ${step.round}`));
+  if (raw.over) return h('div.play-head', h('h2', 'The game is over'), h('p.turn', raw.winners.length ? `Won by ${[...new Set(raw.winners.map(powerName))].join(', ')}.` : 'Nobody won.'));
+  const seat = q?.seat ?? step.player, hold = holder(seat);
+  const whose = `Round ${step.round} · ${powerName(seat)} · ${holderWords(hold.kind, hold.name)}${hold.mine && hold.kind === 'person' ? ' (you)' : ''}`;
+  if (!q) return h('div.play-head', h('h2', `${powerName(step.player)} is playing`), h('p.turn', whose));
+  if (!hold.mine) return h('div.play-head', h('h2', hold.open ? `${powerName(seat)}'s seat is open` : hold.kind === 'person' ? `Waiting for ${hold.name}` : `${powerName(seat)} is playing`), h('p.turn', whose));
+  return h('div.play-head', h('h2', q.kind === 'move' ? HEAD[q.phase] : HEAD[q.kind] ?? 'A question'), h('p.turn', whose));
+}
+
+/** What went wrong, or why the last answer was refused. */
+function note() {
+  if (trouble) return h('div.note.bad', { role: 'alert' }, trouble.text, gaveUp() && h('div.play-actions', h('button.btn', { on: { click: tryAgain } }, 'Try again')));
+  const why = mineNow() ? refusal(raw.question) : null;
+  return why ? h('div.note.bad', { role: 'alert' }, `That was refused: ${why}`) : null;
+}
+
+/** The playback's own line and buttons. */
+function playBar() {
+  if (!play) return null;
+  const s = play.scenes[play.i];
+  const took = s.took.length ? ` Took ${s.took.map((t) => placeName(t.place)).join(', ')}.` : '';
+  const fought = s.battles.length ? ` Fought in ${s.battles.map(placeName).join(', ')}.` : '';
+  // a battle the game still keeps blow by blow can be watched again, its dice thrown as they fell; the playback waits meanwhile
+  const kept = battlesOfScenes(play.scenes, fights.events)[play.i].filter((b) => b.id && fight.can(b.id));
+  const watch = (b) => { play.paused = true; clearTimeout(play.timer); fight.open(b.id, true); };
+  return h('div.play-follow', { role: 'group', 'aria-label': 'Playing back the other turns' },
+    h('p', h('b', `${powerName(s.player)} · ${STEP[s.kind]}`), ` (round ${s.round}, ${play.i + 1} of ${play.scenes.length})`),
+    h('p.play-small', `${plural(s.moves.length, 'move')}.${fought}${took}`),
+    kept.length ? h('div.play-rows', kept.map((b) => h('button.btn', { on: { click: () => watch(b) } }, `Watch the battle in ${placeName(b.place)}`))) : null,
+    h('div.play-actions',
+      h('button.btn.primary', { on: { click: nextScene } }, play.i + 1 >= play.scenes.length ? 'Done' : 'Next'),
+      !still && h('button.btn', { 'aria-pressed': String(play.paused), on: { click: () => { play.paused = !play.paused; showScene(); } } }, play.paused ? 'Play' : 'Pause'),
+      h('button.btn.ghost', { on: { click: () => { stopPlay(); render(); } } }, 'Skip')));
+}
+
+/** "Since your last turn": what the record says happened, power by power. */
+function cardBox() {
+  if (!card || play || !mineNow()) return null;
+  return h('section.play-card', { 'aria-label': 'Since your last turn' },
+    h('h3', card.opening ? 'The war so far' : 'Since your last turn'),
+    card.powers.map((p) => h('div.play-card-power', h('h4', p.title), h('ul', p.lines.map((line) => h('li', line))))),
+    h('div.play-actions',
+      h('button.btn.primary', { on: { click: () => startPlay(card.from) } }, 'Show me on the map'),
+      h('button.btn', { on: { click: () => { card = null; markSeen(); render(); } } }, 'Close')));
+}
+
+function body() {
+  if (!me) return [h('h3', 'Who are you?'), h('p', 'Two people can play from two tabs or windows at this address. Each needs a name, so that the page knows whose turn it shows.'), nameBox()];
+  if (acting) {
+    const step = raw?.step, busy = running && raw && !raw.question && step ? `${powerName(step.player)} is playing (round ${step.round}).` : null;
+    return [h('p.play-busy', acting), busy && h('p.play-small', busy)].filter(Boolean);
+  }
+  if (inRoom && (gone || !running || !raw)) {
+    return [h('p', gone ? 'This game has been deleted.' : asleep ? 'This game is resting. It wakes when one of its players opens it, and this page then follows it.'
+      : gaveUp() ? 'The game could not be reached. It is not tried again by itself.'
+      : trouble ? 'The game cannot be reached just now. It is tried again by itself, a little later each time.' : 'Waking the game… this takes a few seconds when nobody has played for a while.'),
+      h('div.play-actions', gaveUp() && !gone && !asleep && h('button.btn.primary', { on: { click: tryAgain } }, 'Try again'), h('a.btn', { href: '/' }, 'Home'))];
+  }
+  if (!running || !raw || setup) return startPanel();
+  if (raw.failed && inRoom) {
+    return [h('p', 'The rules program has stopped, more than once at the same place. Nothing is lost: the game is kept as it was at its last save. One of its players can have it tried again.'),
+      h('div.play-actions', h('button.btn.primary.big', { on: { click: () => { wantAgain = true; trouble = null; refresh(); } } }, 'Try again'))];
+  }
+  if (raw.failed) {
+    return [h('p', 'Something went wrong inside the rules program. Nothing is lost: carry on from the last save.'),
+      h('div.play-actions', h('button.btn.primary.big', { on: { click: () => begin('/api/resume', {}, 'Carrying on from the last save…') } }, 'Carry on from the last save')),
+      h('details.play-small', h('summary', 'What it said'), raw.failed)];
+  }
+  if (raw.over) return inRoom ? [h('div.play-actions', h('a.btn.primary.big', { href: '/' }, 'Home'))] : startPanel();
+  const q = raw.question;
+  if (!q) return [h('p.play-busy', 'Watch the map: its moves are drawn as it makes them.')];
+  const hold = holder(q.seat);
+  if (!hold.mine) {
+    if (hold.open) return [h('p', `Nobody holds ${powerName(q.seat)}'s seat. The game waits until someone takes it, under "Who sits where".`)];
+    return [h('p', hold.kind === 'person' ? `${powerName(q.seat)} is ${hold.name}'s to play. The game waits for them.` : `${holderWords(hold.kind)} is answering for ${powerName(q.seat)}.`),
+      hold.kind === 'person' && h('p.play-small', inRoom ? 'If they are away, whoever made the game can let a computer play for them, under "Who sits where".'
+        : 'If they are away, the seat can be given to a computer player, or to you, under "Who sits where".')].filter(Boolean);
+  }
+  const made = PANELS[q.kind];
+  // A panel the page knows that fails to draw says so and offers nothing: the plain answer is for a kind of question
+  // the page does not know, never for one it could not draw (to a placing the plain answer is "done").
+  try { return [...(made ? made(q) : unknownPanel(q)), boughtBox(q), ...history(q)]; } catch (e) { console.error(e); return made ? [h('p.play-busy', 'Catching up with the game…')] : unknownPanel(q); }
+}
+
+/** A question this page has no panel for, or could not draw: the plain answer, behind a button. */
+function unknownPanel(q) {
+  return [h('p', `The engine asks something this page cannot show (${q.kind}).`),
+    h('div.play-actions', h('button.btn.primary.big', { on: { click: () => act(plainAnswer(q), 'Answering…') } }, 'Give the plain answer'))];
+}
+
+// ---- before a game: who sits where
+function startPanel() {
+  const rows = table.map((row) => h('div.play-seat',
+    h('label', { for: `seat-${row.power}` }, POWERS[row.power].name),
+    h('select', { id: `seat-${row.power}`, on: { change: (e) => { row.kind = e.target.value; render(); } } }, SEAT_KINDS.map((k) => h('option', { value: k.kind, selected: k.kind === row.kind }, k.kind === 'me' ? `Me (${me})` : k.label))),
+    row.kind === 'other' && h('input', { type: 'text', value: row.name ?? '', placeholder: 'Their name', maxlength: 40, 'aria-label': `Who plays ${POWERS[row.power].name}`, on: { input: (e) => { row.name = e.target.value; } } })));
+  const start = async () => { if (!kept || await ask('Start a new game? The last one is set aside, not deleted.', 'New game')) begin('/api/new', tableBody(table, me, research), 'Starting a new game…', true); };
+  return [h('h3', 'Who sits where'), h('div.play-rows', rows),
+    h('label.play-check', h('input', { type: 'checkbox', checked: research, on: { change: (e) => { research = e.target.checked; } } }), ' Research (dice for new technology)'),
+    nameBox(),
+    h('div.play-actions',
+      h(`button.btn.big${kept ? '' : '.primary'}`, { on: { click: start } }, 'Start a new game'),
+      setup ? h('button.btn.big', { on: { click: () => { setup = false; render(); } } }, 'Back to the game')
+        : kept && h('button.btn.primary.big', { on: { click: () => begin('/api/resume', {}, 'Carrying on the last game…', true) } }, 'Carry on the last game')),
+    h('p.play-small', 'A new game takes a few seconds to start. Two people play from two browser tabs or windows at this address, each under their own name.')];
+}
+
+let typedName = me ?? ''; // what is in the name box: kept across redraws, so typing is never lost to a look
+/** This tab's name, and a way to change it. */
+function nameBox() {
+  const set = () => { const name = typedName.trim().slice(0, 40); if (!name || name === me) return; me = name; keep1(tabStore, 'gf.me', me); seenKey = null; qid = null; drawn = null; refresh(); };
+  return h('div.play-name', h('label', { for: 'me' }, 'Your name at this table'),
+    h('input', { id: 'me', type: 'text', value: typedName, maxlength: 40, on: { input: (e) => { typedName = e.target.value; }, keydown: (e) => { if (e.key === 'Enter') set(); } } }),
+    h('button.btn.small', { on: { click: set } }, 'Use this name'));
+}
+
+const seatPick = {}; // what each seat's list box is set to
+/**
+ * In a game's room: who holds each seat, as the room shows it. A seat nobody holds can be taken; whoever made the game can
+ * let a computer play for someone who is away; and they take their seats back when they return. All of it is the room's
+ * doing (as in the lobby), said to it over the line.
+ */
+function roomSeatsBox() {
+  const seats = info.room?.seats;
+  if (!seats || !raw || raw.over) return null;
+  const say = (msg, saying) => {
+    seating = saying; trouble = null; render();
+    line.say(msg).catch((e) => { trouble = { from: 'act', text: e.message }; }).finally(() => { seating = null; qid = null; refresh(); });
+  };
+  const LEVELS = [['hard', 'Hard'], ['normal', 'Normal'], ['easy', 'Easy']];
+  const rows = SEAT_ROWS.map(({ power }) => {
+    const s = seats[power] ?? null, name = POWERS[power].name;
+    const whose = !s ? 'Open' : s.bot ? `${s.name}${s.for ? `, for ${s.for}` : ''}` : `${s.name}${s.mine ? ' (you)' : ''}${s.online ? '' : ', away'}`;
+    const level = seatPick[power] ?? 'hard';
+    const control = !s ? h('button.btn.small', { 'aria-label': `Take ${name}'s seat`, on: { click: () => say({ t: 'claim', power }, `Taking ${name}'s seat…`) } }, 'Take this seat')
+      : s.bot && s.yours ? h('button.btn.small', { 'aria-label': `Take ${name} back from the computer`, on: { click: () => say({ t: 'back' }, 'Taking your seats back…') } }, 'Take it back')
+        : !s.bot && !s.mine && !s.online && info.room.isHost ? h('span.play-give',
+          h('select', { 'aria-label': `Which computer plays ${name} for ${s.name}`, on: { change: (e) => { seatPick[power] = e.target.value; } } }, LEVELS.map(([value, label]) => h('option', { value, selected: value === level }, label))),
+          h('button.btn.small', { 'aria-label': `Let the computer play ${name} for ${s.name}`, on: { click: () => say({ t: 'standIn', power, level }, `Letting the computer play for ${s.name}…`) } }, 'Let the computer play'))
+          : null;
+    return h('div.play-seat', h('span', name), h('span.play-small', whose), control);
+  });
+  return h('details.play-seats', { open: seatsOpen, on: { toggle: (e) => { seatsOpen = e.target.open; } } }, h('summary', 'Who sits where'),
+    seating && h('p.play-busy', seating), h('div.play-rows', rows),
+    h('p.play-small', 'Whoever made the game can let one of our computer players play for someone who is away; they take their seats back when they return. TripleA\'s own computers keep their seats for the whole game.'));
+}
+/** During a game: who holds each seat, and giving one to someone else or to a computer player. */
+function seatsBox() {
+  if (!running || !raw || raw.over || raw.failed) return null;
+  const rows = SEAT_ROWS.map((row) => {
+    const player = row.players[0], hold = holder(player), power = POWERS[row.power].name;
+    const choices = [['me', `Me (${me})`], ['our-hard', 'Our Hard computer'], ['our-normal', 'Our Normal computer'], ['our-easy', 'Our Easy computer']]
+      .filter(([value]) => !(value === 'me' && hold.kind === 'person' && hold.name === me) && value !== hold.kind);
+    // a choice, then a button: choosing alone changes nothing (an arrow key on a list box would otherwise hand the seat over)
+    const to = seatPick[player] && choices.some(([v]) => v === seatPick[player]) ? seatPick[player] : choices[0][0];
+    const give = () => giveSeat(player, to === 'me' ? { person: me } : to, `Giving ${power} to ${choices.find(([v]) => v === to)[1]}…`);
+    return h('div.play-seat', h('span', power), h('span.play-small', `${holderWords(hold.kind, hold.name)}${hold.mine && hold.kind === 'person' && hold.name ? ' (you)' : ''}`),
+      hold.canChange && h('span.play-give',
+        h('select', { 'aria-label': `Who ${power} is to be given to`, on: { change: (e) => { seatPick[player] = e.target.value; } } }, choices.map(([value, label]) => h('option', { value, selected: value === to }, label))),
+        h('button.btn.small', { 'aria-label': `Give ${power} to the one chosen`, on: { click: give } }, 'Give')));
+  });
+  return h('details.play-seats', { open: seatsOpen, on: { toggle: (e) => { seatsOpen = e.target.open; } } }, h('summary', 'Who sits where'),
+    seating && h('p.play-busy', seating), h('div.play-rows', rows), nameBox(),
+    h('p.play-small', 'A seat held by a person or by one of our computer players can change hands at any time. TripleA\'s own computers keep their seats for the whole game.'),
+    h('div.play-actions', h('button.btn.ghost', { on: { click: () => { setup = true; render(); } } }, 'Set up a new game')));
+}
+
+// ---- the panels, one for each kind of question
+const unitRow = (type, power, text, n, max, onChange, name = pieceName(type)) => h(`div.urow${n ? '.sel' : ''}`, pieceIcon(type, power), h('div.nm', name, h('small', text)), stepper(n, { max, onChange }));
+/** A line of a stack, as a row: a kind of unit, one ship with what it carries, or the units of one kind aboard a ship. */
+function lineRow(line, all, power) {
+  const set = (v) => { sel.counts[line.key] = v; askReach(); };
+  const n = sel.counts[line.key] ?? 0;
+  if (line.ship) return unitRow(line.type, power, `carrying ${unitWords(line.holds, pieceName)}`, n, 1, set, `${pieceName(line.type)} ${line.ship}`);
+  if (line.on) return unitRow(line.type, power, `${line.count} aboard ${pieceName(line.carrier)} ${line.on}`, n, line.count, set);
+  const beside = all.some((l) => l.ship && l.type === line.type); // others of this kind carry something, and are listed one by one
+  return unitRow(line.type, power, beside ? `${line.count} here, carrying nothing` : `${line.count} here`, n, line.count, set);
+}
+
+/** What has been done in this phase, with the ways to take it back. */
+function history(q) {
+  const out = [], made = madeWords(q.made, pieceName, placeName, q.kind === 'move' ? seaName : null);
+  // a landing across the sea is several moves to the engine: they are taken back together, the newest first
+  const undo = (m) => act(m.legs ? m.legs.map((n) => ({ undo: n })) : { undo: m.n }, 'Taking it back…');
+  if (made.length) {
+    out.push(h('h3', q.kind === 'place' ? 'Placed this turn' : 'Moves made in this phase'),
+      h('ul.play-made', made.map((m) => h('li', h('span', m.text), m.canUndo ? h('button.btn.small', { 'aria-label': `Take back: ${m.text}`, on: { click: () => undo(m) } }, 'Take back')
+        : h('span.play-small', 'A later move depends on it')))));
+    if (made.at(-1).canUndo) out.push(h('div.play-actions', h('button.btn', { on: { click: () => undo(made.at(-1)) } }, 'Take back the last one')));
+  }
+  if (lastCard && !card && !play) out.push(h('div.play-actions', h('button.btn.ghost', { on: { click: () => { card = lastCard; render(); } } }, 'What happened since my last turn')));
+  if (info.back) {
+    out.push(h('div.play-actions', h('button.btn', { on: { click: async () => {
+      if (await ask('Start this phase again? Everything you have done in it is undone. Nothing has been rolled yet, so nothing is lost.', 'Start the phase again')) begin(() => net.back(me), null, 'Going back to the start of the phase…');
+    } } }, 'Start this phase again')));
+  }
+  return out;
+}
+
+function buyPanel(q) {
+  const power = powerOf(q.seat), spent = purchaseCost(q, cart, repairs), left = q.pus - spent, room = roomNote(q, cart);
+  // each thing on offer: what it costs and what it does (the engine's own numbers for this power)
+  const rows = q.options.map((o) => {
+    const n = cart[o.unit] ?? 0;
+    return unitRow(o.unit, power, optionStats(o), n, n + (o.cost > 0 ? Math.max(0, Math.floor(left / o.cost)) : 0), (v) => { if (v) cart[o.unit] = v; else delete cart[o.unit]; render(); });
+  });
+  const mend = (q.damaged ?? []).map((d) => {
+    const n = repairs[d.id] ?? 0, each = d.costEach ?? 1;
+    return unitRow(d.type, power, `${d.damage} damage in ${placeName(d.at)}, ${each} PU a point`, n, Math.min(d.damage, n + Math.max(0, Math.floor(left / each))), (v) => { if (v) repairs[d.id] = v; else delete repairs[d.id]; render(); }, `Repair the ${pieceName(d.type).toLowerCase()}`);
+  });
+  const nothing = !total(cart) && !total(repairs);
+  const buy = async () => { if (!nothing || await ask('Buy nothing this turn?', 'Buy nothing')) act(purchaseAnswer(cart, repairs), 'Buying…'); };
+  return [h('p.play-small', `You have ${q.pus} PUs. Units arrive when you place them, in the last step of your turn.`),
+    mend.length ? h('h3', 'Bombing damage') : null, mend.length ? h('div.play-rows', mend) : null, h('div.play-rows', rows),
+    h('div.play-sum', h('span', `${plural(total(cart), 'unit')}${total(repairs) ? ` and ${plural(total(repairs), 'repair point')}` : ''} for ${spent} PUs`), h('b', `${left} PUs left`)),
+    // how many units the factories can place this turn, and a warning when more is bought (the original's capacity note)
+    room ? (room.over ? h('div.note.bad', { role: 'status' }, room.text) : h('p.play-small', room.text)) : null,
+    h('div.play-actions', h('button.btn', { disabled: nothing, on: { click: () => { cart = {}; repairs = {}; render(); } } }, 'Clear'),
+      h('button.btn.primary.big', { on: { click: buy } }, nothing ? 'Buy nothing' : `Buy for ${spent} PUs`))].filter(Boolean);
+}
+/** In the steps before placing: what was bought is not on the map yet, and when it will be (the original's note). */
+function boughtBox(q) {
+  const list = boughtWaiting(raw, q), power = powerOf(q.seat);
+  if (!list.length) return null;
+  return h('div.bought', h('h3', 'Bought, not on the map yet'),
+    h('div.bought-row', list.map(([type, n]) => h('span', { title: pieceName(type), role: 'img', 'aria-label': `${n} ${pieceName(type)}` }, pieceIcon(type, power), String(n)))),
+    h('p', 'You choose where they go in the last step of your turn, Place units.'));
+}
+
+function movePanel(q) {
+  const power = powerOf(q.seat), out = [], attack = q.phase === 'combat';
+  if (!sel) {
+    const stacks = Object.keys(raw.board).filter((name) => ourZone(name, names) && stackOf(raw.board, name, q.seat).length).sort((a, b) => placeName(a).localeCompare(placeName(b)));
+    out.push(h('p', 'Click one of your stacks on the map, or choose it here.'),
+      h('details.play-list', h('summary', `Your stacks (${stacks.length})`), h('div.play-rows', stacks.map((name) => h('button.btn', { on: { click: () => select(ourZone(name, names)) } }, placeName(name))))));
+  } else {
+    const all = linesOf(raw.board, sel.name, q.seat), loose = all.filter((l) => !l.on), aboard = all.filter((l) => l.on);
+    out.push(h('h3', `From ${zoneName(sel.zone)}`), h('div.play-rows', loose.map((l) => lineRow(l, all, power))));
+    if (aboard.length) out.push(h('p.play-small', 'Aboard. They go where their ship goes. To land them, pick them here and click the land.'), h('div.play-rows', aboard.map((l) => lineRow(l, all, power))));
+    const spot = target && reach?.entries.get(target);
+    if (spot) out.push(orderCard(q, spot, all));
+    else {
+      const spots = [...(reach?.entries.values() ?? [])];
+      const fights = attack ? spots.filter((e) => e.battle || e.takes.length).length : 0, boards = spots.filter((e) => e.load).length, seas = spots.filter((e) => e.landing).length;
+      const stuck = (reach?.stuck ?? []).map((key) => all.find((l) => l.key === key)).filter(Boolean);
+      const stay = stuck.filter((l) => !l.on).map((l) => (l.ship ? `${pieceName(l.type)} ${l.ship}` : pieceName(l.type)));
+      const held = stuck.filter((l) => l.on).map((l) => `${pieceName(l.type)} aboard ${pieceName(l.carrier)} ${l.on}`);
+      out.push(reach?.asking ? h('p.play-small', 'Working out where they can go…')
+        : reach?.note ? h('p.play-small', reach.note)
+        : h('p.play-small', `${plural(spots.length, 'place')} in reach${fights ? `, ${fights} of them an attack` : ''}${boards ? `, ${boards} of them to board ships` : ''}${seas ? `, ${seas} of them across the sea` : ''}. Click one on the map or choose it below, then say yes here.`
+          + (stay.length ? ` Cannot move now: ${stay.join(', ')}.` : '')
+          + (held.length ? ` Nowhere to land from here now: ${held.join(', ')}.${attack ? ' While you make attack moves, units aboard land only on enemy land.' : ''}` : '')
+          + (attack && all.some((l) => l.key === 'mech_infantry') ? (all.some((l) => l.key === 'armour') ? ' Mechanized infantry blitz through beside tanks: one goes with each tank you send.' : ' Mechanized infantry blitz only beside tanks.') : '')));
+    }
+  }
+  if (sel && !target && reach && !reach.asking && reach.entries.size) {
+    const ids = [...reach.entries.keys()].sort((a, b) => zoneName(a).localeCompare(zoneName(b)));
+    out.push(h('details.play-list', h('summary', `Places in reach (${ids.length})`), h('div.play-rows', ids.map((id) => {
+      const e = reach.entries.get(id), tag = `${attack && (e.battle || e.takes.length) ? ' (attack)' : e.load ? ' (board ships)' : ''}${e.landing ? ' (by sea)' : ''}`;
+      return h('button.btn', { on: { click: () => { target = id; extra = {}; drop = null; render(); } } }, `${zoneName(id)}${tag}`);
+    }))));
+  }
+  // the battles planned so far, for whoever does not point at the map: each opens its card
+  const planned = attack ? plannedNow() : [];
+  if (planned.length && !target) out.push(h('div.play-rows', { role: 'group', 'aria-label': 'Battles planned' }, planned.map((name) => h('button.btn', { 'aria-pressed': String(plan.at === name),
+    on: { click: () => { const id = ourZone(name, names); if (id) board.bringIntoView(id); if (plan.at === name) plan.close(); else plan.look(name); render(); } } }, `Battle planned in ${placeName(name)}: ${plan.at === name ? 'hide' : 'show'} the odds`))));
+  // the raids planned so far: no card and no odds, for the bombers fight nobody on the ground
+  const raids = attack && !target ? raidsNow() : [];
+  if (raids.length) out.push(h('p.play-small', `Bombing raid planned on ${raids.map(placeName).join(' and on ')}. The bombers bomb; they do not fight the units there.`));
+  const done = () => (attack ? endPhase(q, 'End your attack moves? The battles are fought next.', 'Fight the battles', 'Ending the phase…') : endPhase(q, 'End your moves?', 'End moves', 'Ending the phase…'));
+  out.push(h('div.play-actions',
+    h(`button.btn.big${target ? '' : '.primary'}`, { on: { click: done } }, attack ? 'Done attacking' : 'Done moving'),
+    sel && h('button.btn', { on: { click: () => { sel = null; reach = null; target = null; drop = null; render(); } } }, 'Clear selection')));
+  out.push(h('p.play-small', attack ? 'Battles are fought when you end this phase. Only planes move in both phases: a ship that sails now stays put after the battles, though units aboard it can still land.'
+    : 'Planes with nowhere to land are lost when you end this phase. You are told before that happens.'));
+  return out;
+}
+
+/** The move the person has pointed at, in words, waiting for a yes. */
+function orderCard(q, spot, all) {
+  const going = goingTo(spot, all, sel.counts, wayNow(spot));
+  if (extra.raid) { for (const l of all) if (!inRaid(spot, l)) delete going[l.key]; }
+  const staying = Object.fromEntries(all.map((l) => [l.key, Math.min(sel.counts[l.key] ?? 0, l.count) - (going[l.key] ?? 0)]).filter(([, n]) => n > 0));
+  const attack = q.phase === 'combat', there = zoneName(target);
+  const entry = spot.group ?? Object.values(spot.parts)[0];
+  const raids = attack ? raidChoices(spot.group ?? Object.values(spot.parts).find((e) => e.raid), pieceName) : [], ships = spot.load ? shipChoices(entry, pieceName) : [];
+  // a raid is the bombers' alone; anything else picked stays behind, and the card says so
+  const orders = ordersNow(spot, all);
+  // fighters alone where they may escort: a raid of theirs is an escort for bombers another move sends
+  const escort = attack && !raids.length && escortOnly(spot, all, sel.counts), escorting = extra.raid && all.some((l) => going[l.key] && spot.parts[l.key]?.escort && !spot.parts[l.key].raid);
+  const what = extra.raid ? (escort ? `Escort the raid on ${there}` : `Bomb ${there}`) : dropWords(spot, there, attack).text;
+  const yes = extra.raid ? (escort ? 'Send the escort' : 'Send the raid') : spot.load ? 'Board' : attack && spot.battle ? 'Attack' : spot.unload ? 'Land them' : 'Move them';
+  // a landing across the sea: its orders in words, the sea to land from where there is a choice, the sea battle that comes first
+  const sea = extra.raid ? null : dropView({ spot, there, attack, lines: all, counts: sel.counts, keys: Object.keys(going), name: pieceName, word: unitWord, way: wayNow(spot), place: placeName });
+  const mine = stackOf(raw.board, theirZone(target, names), q.seat).length > 0;
+  const choose = (label, key, choices, none) => h('label.play-pick', label, ' ',
+    h('select', { on: { change: (e) => { extra = { ...extra, [key]: e.target.value || null }; render(); } } }, [[none, '']].concat(choices.map((c) => [c.label, c[key]])).map(([text, value]) => h('option', { value, selected: (extra[key] ?? '') === value }, text))));
+  return h('div.note', { role: 'group', 'aria-label': 'The move you pointed at' },
+    h('p', h('b', `${what}?`)),
+    h('p', sentence(`Going: ${lineWords(all, going, pieceName)}`)),
+    total(staying) ? h('p', sentence(`Staying: ${lineWords(all, staying, pieceName, true)}${spot.load ? ' (the ships there have no more room, or these cannot board)' : sea?.steps ? ' (the ships have no more room, or these cannot make a landing)' : ''}`)) : null,
+    sea?.steps ? h('p.play-small', `${sea.steps.map((step, i) => (i ? step[0].toLowerCase() + step.slice(1) : step)).join(', then ')}.`) : null,
+    sea?.ways ? h('label.play-pick', 'Land from: ', h('select', { on: { change: (e) => { extra = { ...extra, way: e.target.value }; render(); } } }, sea.ways.list.map((w) => h('option', { value: w.key, selected: w.key === sea.ways.on }, w.name)))) : null,
+    sea?.warn ? h('p.play-small', sea.warn) : null,
+    raids.length ? choose('Bombers:', 'raid', raids.map((r) => ({ ...r, label: `bomb the ${r.label.toLowerCase()}` })), 'fight, do not bomb') : null,
+    escort ? h('label.play-check', h('input', { type: 'checkbox', checked: !!extra.raid, on: { change: (e) => { extra = { ...extra, raid: e.target.checked ? true : null }; render(); } } }), ' Fly as escort to a bombing raid there') : null,
+    escorting ? h('p.play-small', 'Escorts fight only the planes that rise to meet the raid.') : null,
+    ships.length ? choose('Which ship:', 'ship', ships, 'any with room') : null,
+    h('div.play-actions',
+      h('button.btn.primary.big', { disabled: !orders.length, on: { click: () => act(orders, sending(spot, orders, there)) } }, yes),
+      h('button.btn', { on: { click: () => closeDrop() } }, 'Not there'),
+      mine && h('button.btn', { on: { click: () => select(target) } }, 'Select the stack there instead')));
+}
+
+/** The dice of a battle so far, a row a throw: who threw, each face, the hits in bold and counted in words. */
+function diceRows(battle) {
+  const rounds = roundsOf(fights.events, battle);
+  if (!rounds.length) return [];
+  return [h('h3', 'The battle so far'), h('ul.play-dice', rounds.slice(-8).map((r) => h('li',
+    h('span.by', `${powerName(r.by)}: `), r.rolls.map((d) => h(d.hit ? 'b' : 'span', `${d.face} `)), h('span.play-small', `(${plural(r.hits, 'hit')}${r.lost && total(r.lost.killed) ? `; ${powerName(r.lost.of)} lost ${unitWords(r.lost.killed, pieceName)}` : ''})`))))];
+}
+
+/** While a battle is shown over the map its question is answered there: the panel only says so. A battle sent back to the map can be opened again. */
+function onScene(q) {
+  if (fight.on === q.battle) return [h('p', `The battle in ${placeName(q.site)} is on the map. Your choice is asked there.`)];
+  return null;
+}
+const sceneButton = (q) => (fight.can(q.battle) ? [h('div.play-actions', h('button.btn', { on: { click: () => fight.open(q.battle) } }, 'Show the battle'))] : []);
+
+function lossesPanel(q) {
+  if (onScene(q)) return onScene(q);
+  const power = powerOf(q.seat), choice = lossesChoice(q);
+  losing ??= { killed: choice.tough.length ? {} : lossesStart(q), hit: [...choice.tough].slice(0, q.hits) };
+  const answer = lossesAnswerOf(q, losing), used = answer.killed.length + (answer.damaged?.length ?? 0);
+  const out = [h('p', `${plural(q.hits, 'hit')} to take in ${placeName(q.site)}.`), ...sceneButton(q), ...diceRows(q.battle)];
+  if (choice.tough.length) {
+    out.push(h('p.play-small', 'A ship here can take one hit and stay afloat. Tick the ships that take a hit; sinking one from fresh costs two.'));
+    out.push(h('div.play-rows', choice.tough.map((id, i) => {
+      const type = q.from.find((u) => u.id === id)?.type, on = losing.hit.includes(id);
+      return h('label.play-check', h('input', { type: 'checkbox', checked: on, on: { change: () => { losing.hit = on ? losing.hit.filter((x) => x !== id) : [...losing.hit, id]; render(); } } }), ` ${pieceName(type)} ${i + 1} takes a hit and stays afloat`);
+    })));
+  }
+  out.push(h('div.play-rows', Object.entries(choice.kinds).map(([type, n]) => unitRow(type, power, `${n} in the battle`, losing.killed[type] ?? 0, n, (v) => { losing.killed[type] = v; render(); }))));
+  out.push(h('div.play-sum', h('span', `${used} of ${q.hits} ${q.hits === 1 ? 'hit' : 'hits'} taken`)));
+  out.push(h('div.play-actions',
+    h('button.btn.lose.big', { disabled: !lossesFit(q, losing), on: { click: () => act(answer, 'Taking the losses…') } }, 'Lose these'),
+    h('button.btn', { on: { click: () => act({ suggested: true }, 'Taking the losses…') } }, 'Let the computer choose')));
+  return out;
+}
+
+// ---- a place looked at (the original's zone card): whose it is, what it is worth, what stands there, who is there
+/** What stands under a land's name when no power holds it: the original's words. */
+const UNOWNED = { impassable: 'Impassable', strict: 'Strict neutral', axis: 'Pro-Axis neutral', allies: 'Pro-Allies neutral', dutch: 'Dutch' };
+const seaLine = (id) => (mapZone(id)?.name ? `Sea zone ${id.replace(/^sz/, '')}` : 'Open sea');
+function viewOf(id) {
+  const name = theirZone(id, names), entry = name ? raw?.board?.[name] : null;
+  if (!entry) return null;
+  const sea = isSeaZone(id), info = mapZone(id) ?? {}, status = sea ? null : landStatus(game, id);
+  return placeView({ entry, name: zoneName(id), line: sea ? seaLine(id) : status ? UNOWNED[status] : null, ...(sea || status ? { owner: null } : {}), closed: status === 'impassable',
+    city: info.vc ?? null, capital: info.capital ? POWERS[info.capital]?.name ?? null : null,
+    canals: sea ? [] : canals().filter((c) => c.control.includes(id)).map((c) => ({ name: c.name, side: canalHolder(game, c.id) })),
+    powerName, thing: (type) => FACILITY[type]?.[1] ?? null });
+}
+function placeBox() {
+  const v = looked && running && raw && !raw.over ? viewOf(looked) : null;
+  if (!v) return null;
+  const ours = (owner) => (POWERS[POWER[owner]] ? POWER[owner] : null);
+  return h('div.zonecard', { role: 'region', 'aria-label': `About ${v.name}` },
+    h('div.zt', v.sea ? null : emblem(ours(v.owner) ?? 'neutral'), h('div', h('h3', v.name), h('div.dim', v.line))),
+    v.chips.length ? h('div.chips', v.chips.map((c) => h(`span.chip${c.startsWith('Victory city') ? '.vc' : ''}`, c))) : null,
+    v.units.length ? h('div.play-rows', v.units.map((u) => h('div.urow', pieceIcon(u.type, ours(u.owner)), h('div.nm', pieceName(u.type), h('small', powerName(u.owner))), h('span.ct.num', String(u.n)))))
+      : h('p.play-small', 'No units here.'),
+    h('div.play-actions', h('button.btn.small', { on: { click: () => { looked = null; render(); } } }, 'Close')));
+}
+/** The words beside the pointer when it rests on a place: its name, whose it is and its worth, how many units. */
+board.tipFor = (id) => {
+  const v = running && raw ? viewOf(id) : null;
+  if (!v) return null;
+  const n = v.units.reduce((a, u) => a + u.n, 0), worth = v.chips.find((c) => c.endsWith(' PU')), city = v.chips.find((c) => c.startsWith('Victory city'));
+  return [h('b', v.name), h('div.muted', [v.line, worth, city?.replace('Victory city', 'victory city')].filter(Boolean).join(' · ')), n ? h('div.dim', plural(n, 'unit')) : null];
+};
+
+function placePanel(q) {
+  const power = powerOf(q.seat), kinds = kindsToPlace(q.toPlace), spots = [...placing.places.values()], n = total(q.toPlace);
+  if (!kinds.includes(placing.type)) placing.type = kinds[0] ?? null;
+  // a kind of unit: clicked it is picked and its places are outlined; dragged it is carried onto the map
+  const row = (type) => {
+    const where = spotsFor(spots, type).length, on = placing.type === type;
+    return h(`div.urow.click.drag${on ? '.sel' : ''}`, { role: 'button', tabindex: '0', 'aria-pressed': String(on), 'aria-label': `${pieceName(type)}: ${q.toPlace[type]} to place`,
+      on: { pointerdown: (e) => dragBought(e, type), click: () => pickKind(type), keydown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pickKind(type); } } } },
+      pieceIcon(type, power), h('div.nm', pieceName(type), h('small', placing.asking ? 'Working out where it can go…' : where ? `${plural(where, 'place')} to put it` : 'Nowhere to place it now')),
+      h('span.ct.num', String(q.toPlace[type])));
+  };
+  const there = placing.type ? spotsFor(spots, placing.type) : [];
+  return [
+    h('p.play-small', !n ? 'Everything is placed.' : `${TOUCHY ? 'Tap a unit, then tap an outlined place' : 'Drag a unit onto an outlined place, or click it and then the place'}, and choose how many. Ships go in the sea beside a factory.`),
+    kinds.length ? h('div.play-rows', kinds.map(row)) : null,
+    n && placing.note ? h('p.play-small', placing.note) : null,
+    // the same places by name, for the keyboard: each opens the box at its place
+    n && !placing.asking && there.length ? h('details.play-list', h('summary', `Places for ${pieceName(placing.type)} (${there.length})`),
+      h('div.play-rows', there.map((p) => h('button.btn', { on: { click: () => { const id = ourZone(p.at, names); board.bringIntoView(id); openPut(id); } } }, `${placeName(p.at)}: room for ${p.max}`)))) : null,
+    n && spots.length ? h('div.play-rows', h('h4', 'Room this turn'), h('div.chips', spots.map((p) => h('span.chip', `${placeName(p.at)} ${p.max}`)))) : null,
+    n ? h('p.todo-line', `${plural(n, 'unit')} still to place`) : null,
+    h('div.play-actions', h('button.btn.primary.big', { on: { click: () => endPhase(q, 'End placing, and the turn?', 'Done placing', 'Ending the turn…') } }, 'Done placing'))];
+}
+
+function researchPanel(q) {
+  const charts = q.charts ?? [], most = q.cost > 0 ? Math.floor((q.pus ?? 0) / q.cost) : 0;
+  let chart = charts[0]?.name ?? null, buy = 0;
+  const count = h('span.play-count', '0');
+  const tokens = stepper(0, { max: most, onChange: (v) => { buy = v; count.textContent = `${v * q.cost} PUs`; } });
+  return [h('p', `You have ${plural(q.tokens ?? 0, 'research token')} and ${q.pus} PUs. A token costs ${q.cost} PUs. Every token is rolled for the chart you choose; a 6 gives an advance from it.`),
+    h('label.play-pick', 'Chart: ', h('select', { on: { change: (e) => { chart = e.target.value; } } }, charts.map((c) => h('option', { value: c.name }, `${c.name} (${c.advances.length} left)`)))),
+    h('div.play-sum', h('span', 'Tokens to buy'), tokens, count),
+    h('div.play-actions',
+      h('button.btn.primary.big', { disabled: !charts.length, on: { click: () => { if (buy + (q.tokens ?? 0) > 0) act(researchAnswer(chart, buy), 'Rolling for research…'); } } }, 'Buy and roll'),
+      h('button.btn', { on: { click: () => act(researchAnswer(null, 0), 'Passing…') } }, 'No research this turn'))];
+}
+
+function politicsPanel(q) {
+  // who of the other side the seat is at peace with, each with the war that can be declared on it now or the word that none can
+  const list = peaceList(q, raw.war, SEAT_ROWS.flatMap((r) => r.players), sideOfPlayer, powerName);
+  const declare = async (a) => {
+    const what = politicsWords(a, q.seat, inWords), also = alsoWords(a, q.seat, inWords).map((line) => line[0].toUpperCase() + line.slice(1));
+    if (await ask([`${what}? This cannot be undone.`, also.join(' ')].filter(Boolean).join('\n\n'), what, 'Cancel', { danger: true })) act({ action: a.name }, 'Declaring…');
+  };
+  const button = (a) => h('button.btn', { on: { click: () => declare(a) } }, politicsWords(a, q.seat, inWords));
+  return [h('p', 'You may do one of these now, or go on. It cannot be taken back.'),
+    list.peace.length ? h('h3', 'At peace with') : null,
+    list.peace.length ? h('div.play-rows', list.peace.map((r) => (r.action ? button(r.action) : h('p.play-small', `${r.name}: no war can be declared on it now.`)))) : null,
+    list.others.length ? h('div.play-rows', list.others.map(button)) : null,
+    h('div.play-actions', h('button.btn.primary.big', { on: { click: () => act({ done: true }, 'Going on…') } }, 'Go on to the moves'))].filter(Boolean);
+}
+
+/** More than one battle to fight: each with its kind and the engine's odds, to fight or to look at on its card first. */
+function battlePanel(q) {
+  const rows = battleChoices(q, { word: (at) => plan.word(at), place: placeName, isSea: seaName });
+  const show = (b) => { const id = ourZone(b.at, names); if (id) board.bringIntoView(id); if (plan.at === b.at) plan.close(); else plan.look(b.at); render(); };
+  return [h('p', 'You have more than one battle to fight. Choose which comes next. Click a battle on the map, or here, to see both sides first.'),
+    h('div.play-rows', rows.map((b) => h(`div.play-battle${plan.at === b.at ? '.on' : ''}`, h('div.nm', b.name, h('small', b.odds ? `${b.kind} · ${b.odds}` : b.kind)),
+      b.card ? h('button.btn', { 'aria-pressed': String(plan.at === b.at), 'aria-label': `${plan.at === b.at ? 'Hide' : 'Show'} both sides in ${b.name}`, on: { click: () => show(b) } }, plan.at === b.at ? 'Hide' : 'Both sides') : null,
+      h('button.btn.primary', { 'aria-label': `Fight in ${b.name}`, on: { click: () => fightAt(b) } }, 'Fight here'))))];
+}
+
+function retreatPanel(q) {
+  if (onScene(q)) return onScene(q);
+  return [h('p', q.submerge ? `Your submarines in ${placeName(q.site)} may dive and sit this battle out.` : `The battle in ${placeName(q.site)} goes on. Fight another round, or fall back.`), ...sceneButton(q), ...diceRows(q.battle),
+    h('div.play-actions', retreatChoices(q, placeName).map((c) => h(`button.btn.big${c.main ? '.primary' : ''}`, { on: { click: () => act(c.answer, c.main ? 'Fighting on…' : 'Falling back…') } }, c.label)))];
+}
+
+function confirmPanel(q) {
+  return [h('p', confirmWords(q, placeName, pieceName)),
+    h('div.play-actions', h('button.btn.primary.big', { on: { click: () => act({ yes: true }, 'Answering…') } }, 'Yes'), h('button.btn.big', { on: { click: () => act({ yes: false }, 'Answering…') } }, 'No'))];
+}
+
+function pickPlacePanel(q) {
+  return [h('p', q.text ?? 'Choose a place.'),
+    h('div.play-rows', (q.places ?? []).map((name) => h('button.btn', { on: { click: () => act(pickPlaceAnswer(name), 'Answering…') } }, placeName(name)))),
+    q.none ? h('div.play-actions', h('button.btn', { on: { click: () => act(pickPlaceAnswer(null), 'Answering…') } }, 'Nowhere')) : null].filter(Boolean);
+}
+
+function pickUnitsPanel(q) {
+  const power = powerOf(q.seat), kinds = {};
+  for (const u of q.from ?? []) kinds[u.type] = (kinds[u.type] ?? 0) + 1;
+  return [h('p', q.text ?? 'Choose units.'),
+    h('div.play-rows', Object.entries(kinds).map(([type, n]) => unitRow(type, power, `${n} to choose from`, picking[type] ?? 0, n, (v) => { picking[type] = v; render(); }))),
+    h('div.play-actions', h('button.btn.primary.big', { on: { click: () => act(pickUnitsAnswer(q, picking), 'Answering…') } }, total(picking) ? 'Choose these' : 'Choose none'))];
+}
+
+const PANELS = { purchase: buyPanel, move: movePanel, losses: lossesPanel, place: placePanel, research: researchPanel, politics: politicsPanel, battle: battlePanel, retreat: retreatPanel,
+  confirm: confirmPanel, pickPlace: pickPlacePanel, pickUnits: pickUnitsPanel };
+
+/** Every power's money, the person's own first. */
+/** The chime for one's turn: off unless asked for, and kept on this device (the original's own switch). Switched on, it plays once, to be heard. */
+function chimeSwitch() {
+  if (!running || !raw || !myPlayers().length) return null;
+  return h('label.check.play-small', h('input', { type: 'checkbox', checked: sound.on, on: { change: (e) => { sound.on = e.target.checked; if (sound.on) chime(); } } }), 'Chime when it is my turn');
+}
+function money() {
+  if (!raw) return null;
+  const mine = new Set(myPlayers().map(powerOf));
+  const rows = Object.entries(POWERS).map(([id, p]) => {
+    const pus = id === 'uk' ? `${game.powers.uk.pus} + ${game.powers.uk.pacific?.pus ?? 0}` : game.powers[id]?.pus ?? 0;
+    return h(`tr${mine.has(id) ? '.me' : ''}`, h('td', p.name), h('td', `${pus} PUs`));
+  });
+  return h('table.play-money', h('tbody', rows));
+}
+
+/** What this map and these rules do not share: shown, never hidden. And how quick the answers have been. */
+function odd() {
+  const out = [];
+  if (unknown.length) out.push(h('div.note', `Not shown on this map: ${unknown.join(', ')}.`));
+  if (raw && missing.length) out.push(h('p.play-small', `Not in these rules, so nothing can enter: ${missing.map((id) => zoneName(id)).join(', ')}.`));
+  if (asks?.count) out.push(h('p.play-small', `The engine was asked ${plural(asks.count, 'time')} where units can go and the like; the slowest answer took ${asks.slowest} ms.`));
+  return out.length ? h('div.play-rows', out) : null;
+}
+
+// for looking at the page from outside: where a zone is on screen, and what the page holds
+window.playPage = { board, at: (zone) => board.screenPos(zone), get state() { return { me, running, info, question: raw?.question ?? null, step: raw?.step ?? null, sel, target, reach: reach && [...reach.entries.keys()], places: placing && [...placing.places.keys()], placing: placing && { type: placing.type, put: placing.put, asking: !!placing.asking },
+  acting, seating, trouble, misses, unknown, missing, asks, card, play: play && { i: play.i, of: play.scenes.length }, lines: rec.lines.length, moves: rec.moved.length, seenAt }; } };
+
+if (inRoom) {
+  // The line to the room: this person is seen to be here, and the room says when the game has moved or a seat has changed.
+  line = roomSocket({
+    game: net.game, token: browser.token, name: me,
+    onPoke(m) {
+      const war = JSON.stringify(m.war ?? null);
+      if (m.room) info = { ...info, ...roomSeats(m.room), room: m.room }; // seats and who is here, without a look
+      // While an answer is out its reply brings the game back, so the nudge is only remembered (see act).
+      if (war !== lastWar || !raw) { lastWar = war; if (acting) missed = war; else refresh(); } else if (seen() !== drawn) render();
+    },
+    onStatus(status) {
+      if (status === 'signin') location.replace(`/g/${net.game}`);
+      else if (status === 'missing') { gone = true; clearTimeout(timer); render(); }
+      else refresh(); // open again, or down: look now, and by the clock while it is down
+    },
+  });
+  document.addEventListener('visibilitychange', tellSeen);
+}
+live = true;
+refresh();

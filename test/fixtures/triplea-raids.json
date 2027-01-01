@@ -1,0 +1,599 @@
+{
+ "about": "Real records from the web host (TripleA copy, BattleFeedTest, seed 20261224): Germany's two bombers raid the United Kingdom in round 1. plain: nobody rises to meet them. met: the fighters there rise, and a gun shoots one bomber down.",
+ "plain": {
+  "events": [
+   {
+    "n": 0,
+    "battle": "b395a78a-5600-4a69-8411-24999e371216",
+    "what": "start",
+    "at": "United Kingdom",
+    "type": "raidAir",
+    "attacker": "Germans",
+    "defender": "British",
+    "fromTheSea": false,
+    "attacking": {
+     "Germans": {
+      "bomber": 2
+     }
+    },
+    "defending": {
+     "British": {
+      "fighter": 2
+     },
+     "French": {
+      "fighter": 1
+     }
+    },
+    "lines": {
+     "attacking": [
+      {
+       "owner": "Germans",
+       "type": "bomber",
+       "hitAt": 1,
+       "n": 2
+      }
+     ],
+     "defending": [
+      {
+       "owner": "British",
+       "type": "fighter",
+       "hitAt": 2,
+       "n": 2
+      },
+      {
+       "owner": "French",
+       "type": "fighter",
+       "hitAt": 2,
+       "n": 1
+      }
+     ]
+    }
+   },
+   {
+    "n": 1,
+    "battle": "b395a78a-5600-4a69-8411-24999e371216",
+    "what": "steps",
+    "steps": [
+     "Air Battle",
+     "Defender Launches Interceptors",
+     "Attackers Fire",
+     "Defenders Fire"
+    ]
+   },
+   {
+    "n": 2,
+    "battle": "b395a78a-5600-4a69-8411-24999e371216",
+    "what": "changed",
+    "of": "British",
+    "removed": [
+     {
+      "id": "7b9b9ff4-2047-4d68-aa34-4ab18c8526a3",
+      "type": "fighter",
+      "owner": "British"
+     },
+     {
+      "id": "cffd2303-9b30-4614-a08f-ce1f114d0fd3",
+      "type": "fighter",
+      "owner": "British"
+     },
+     {
+      "id": "808e5e96-436a-4973-82f0-71fe56f78b02",
+      "type": "fighter",
+      "owner": "French"
+     }
+    ],
+    "added": []
+   },
+   {
+    "n": 3,
+    "battle": "b395a78a-5600-4a69-8411-24999e371216",
+    "what": "lines",
+    "attacking": [
+     {
+      "owner": "Germans",
+      "type": "bomber",
+      "hitAt": 1,
+      "n": 2
+     }
+    ],
+    "defending": []
+   },
+   {
+    "n": 4,
+    "battle": "b395a78a-5600-4a69-8411-24999e371216",
+    "what": "end",
+    "text": "Air Battle over"
+   },
+   {
+    "n": 5,
+    "battle": "ac648121-8927-4717-a43c-6beb16453b18",
+    "what": "start",
+    "at": "United Kingdom",
+    "type": "raid",
+    "attacker": "Germans",
+    "defender": "British",
+    "fromTheSea": false,
+    "attacking": {
+     "Germans": {
+      "bomber": 2
+     }
+    },
+    "defending": {
+     "British": {
+      "airfield": 1,
+      "factory_major": 2,
+      "harbour": 1
+     }
+    },
+    "targets": [
+     {
+      "id": "bedd76c0-03b0-4c4c-9430-4b71cb43c027",
+      "type": "airfield",
+      "owner": "British",
+      "damage": 0,
+      "most": 6
+     },
+     {
+      "id": "f5497ec4-bea6-4d70-b5fe-ddbf0e0e958d",
+      "type": "harbour",
+      "owner": "British",
+      "damage": 0,
+      "most": 6
+     },
+     {
+      "id": "02c2904b-0669-4d2a-9b69-9e5704eb3773",
+      "type": "factory_major",
+      "owner": "British",
+      "damage": 0,
+      "most": 20
+     }
+    ],
+    "lines": {
+     "attacking": [
+      {
+       "owner": "Germans",
+       "type": "bomber",
+       "hitAt": 4,
+       "n": 2
+      }
+     ],
+     "defending": [
+      {
+       "owner": "British",
+       "type": "airfield",
+       "hitAt": 0,
+       "n": 1
+      },
+      {
+       "owner": "British",
+       "type": "factory_major",
+       "hitAt": 0,
+       "n": 2
+      },
+      {
+       "owner": "British",
+       "type": "harbour",
+       "hitAt": 0,
+       "n": 1
+      }
+     ]
+    }
+   },
+   {
+    "n": 6,
+    "battle": "ac648121-8927-4717-a43c-6beb16453b18",
+    "what": "steps",
+    "steps": [
+     "AA fire",
+     " select AA casualties",
+     " notify AA casualties",
+     "Strategic bombing raid"
+    ]
+   },
+   {
+    "n": 7,
+    "battle": "ac648121-8927-4717-a43c-6beb16453b18",
+    "what": "dice",
+    "step": " select AA casualties",
+    "by": "British",
+    "rolls": [
+     {
+      "value": 5,
+      "hitAt": 1,
+      "hit": false
+     },
+     {
+      "value": 5,
+      "hitAt": 1,
+      "hit": false
+     }
+    ],
+    "hits": 0
+   },
+   {
+    "n": 8,
+    "battle": "ac648121-8927-4717-a43c-6beb16453b18",
+    "what": "losses",
+    "step": " notify AA casualties",
+    "of": "Germans",
+    "killed": [],
+    "damaged": []
+   },
+   {
+    "n": 9,
+    "battle": "ac648121-8927-4717-a43c-6beb16453b18",
+    "what": "bombing",
+    "rolls": [
+     {
+      "value": 6,
+      "hit": false,
+      "by": "bomber",
+      "plus": 2
+     },
+     {
+      "value": 5,
+      "hit": false,
+      "by": "bomber",
+      "plus": 2
+     }
+    ],
+    "cost": 11
+   },
+   {
+    "n": 10,
+    "battle": "ac648121-8927-4717-a43c-6beb16453b18",
+    "what": "step",
+    "step": "Strategic bombing raid"
+   },
+   {
+    "n": 11,
+    "battle": "ac648121-8927-4717-a43c-6beb16453b18",
+    "what": "end",
+    "text": "Raid causes 11 damage total.",
+    "damage": [
+     {
+      "id": "02c2904b-0669-4d2a-9b69-9e5704eb3773",
+      "type": "factory_major",
+      "owner": "British",
+      "by": 11,
+      "now": 11,
+      "most": 20
+     }
+    ]
+   }
+  ],
+  "air": "b395a78a-5600-4a69-8411-24999e371216",
+  "raid": "ac648121-8927-4717-a43c-6beb16453b18"
+ },
+ "met": {
+  "events": [
+   {
+    "n": 0,
+    "battle": "f27603f5-cd1a-40e8-b97a-b12e6a12462d",
+    "what": "start",
+    "at": "United Kingdom",
+    "type": "raidAir",
+    "attacker": "Germans",
+    "defender": "British",
+    "fromTheSea": false,
+    "attacking": {
+     "Germans": {
+      "bomber": 2
+     }
+    },
+    "defending": {
+     "British": {
+      "fighter": 2
+     },
+     "French": {
+      "fighter": 1
+     }
+    },
+    "lines": {
+     "attacking": [
+      {
+       "owner": "Germans",
+       "type": "bomber",
+       "hitAt": 1,
+       "n": 2
+      }
+     ],
+     "defending": [
+      {
+       "owner": "British",
+       "type": "fighter",
+       "hitAt": 2,
+       "n": 2
+      },
+      {
+       "owner": "French",
+       "type": "fighter",
+       "hitAt": 2,
+       "n": 1
+      }
+     ]
+    }
+   },
+   {
+    "n": 1,
+    "battle": "f27603f5-cd1a-40e8-b97a-b12e6a12462d",
+    "what": "steps",
+    "steps": [
+     "Air Battle",
+     "Defender Launches Interceptors",
+     "Attackers Fire",
+     "Defenders Fire"
+    ]
+   },
+   {
+    "n": 2,
+    "battle": "f27603f5-cd1a-40e8-b97a-b12e6a12462d",
+    "what": "changed",
+    "of": "British",
+    "removed": [],
+    "added": []
+   },
+   {
+    "n": 3,
+    "battle": "f27603f5-cd1a-40e8-b97a-b12e6a12462d",
+    "what": "dice",
+    "step": "Attackers Fire",
+    "by": "Germans",
+    "rolls": [
+     {
+      "value": 5,
+      "hitAt": 1,
+      "hit": false
+     },
+     {
+      "value": 5,
+      "hitAt": 1,
+      "hit": false
+     }
+    ],
+    "hits": 0
+   },
+   {
+    "n": 4,
+    "battle": "f27603f5-cd1a-40e8-b97a-b12e6a12462d",
+    "what": "losses",
+    "step": "Attackers Fire",
+    "of": "British",
+    "killed": [],
+    "damaged": []
+   },
+   {
+    "n": 5,
+    "battle": "f27603f5-cd1a-40e8-b97a-b12e6a12462d",
+    "what": "dice",
+    "step": "Defenders Fire",
+    "by": "British",
+    "rolls": [
+     {
+      "value": 4,
+      "hitAt": 2,
+      "hit": false
+     },
+     {
+      "value": 3,
+      "hitAt": 2,
+      "hit": false
+     },
+     {
+      "value": 4,
+      "hitAt": 2,
+      "hit": false
+     }
+    ],
+    "hits": 0
+   },
+   {
+    "n": 6,
+    "battle": "f27603f5-cd1a-40e8-b97a-b12e6a12462d",
+    "what": "losses",
+    "step": "Defenders Fire",
+    "of": "Germans",
+    "killed": [],
+    "damaged": []
+   },
+   {
+    "n": 7,
+    "battle": "f27603f5-cd1a-40e8-b97a-b12e6a12462d",
+    "what": "end",
+    "text": "Air Battle over"
+   },
+   {
+    "n": 8,
+    "battle": "3211c4b6-8122-4124-99d3-6f9320899a86",
+    "what": "start",
+    "at": "United Kingdom",
+    "type": "raid",
+    "attacker": "Germans",
+    "defender": "British",
+    "fromTheSea": false,
+    "attacking": {
+     "Germans": {
+      "bomber": 2
+     }
+    },
+    "defending": {
+     "British": {
+      "airfield": 1,
+      "factory_major": 2,
+      "harbour": 1
+     }
+    },
+    "targets": [
+     {
+      "id": "f6122431-8020-45f7-a20e-7121b86901f0",
+      "type": "airfield",
+      "owner": "British",
+      "damage": 0,
+      "most": 6
+     },
+     {
+      "id": "f3258944-3b57-4528-b4e9-ca167a077e76",
+      "type": "harbour",
+      "owner": "British",
+      "damage": 0,
+      "most": 6
+     },
+     {
+      "id": "4d05ea4a-c3b7-4f14-b1ff-6295eb196fac",
+      "type": "factory_major",
+      "owner": "British",
+      "damage": 0,
+      "most": 20
+     }
+    ],
+    "lines": {
+     "attacking": [
+      {
+       "owner": "Germans",
+       "type": "bomber",
+       "hitAt": 4,
+       "n": 2
+      }
+     ],
+     "defending": [
+      {
+       "owner": "British",
+       "type": "airfield",
+       "hitAt": 0,
+       "n": 1
+      },
+      {
+       "owner": "British",
+       "type": "factory_major",
+       "hitAt": 0,
+       "n": 2
+      },
+      {
+       "owner": "British",
+       "type": "harbour",
+       "hitAt": 0,
+       "n": 1
+      }
+     ]
+    }
+   },
+   {
+    "n": 9,
+    "battle": "3211c4b6-8122-4124-99d3-6f9320899a86",
+    "what": "steps",
+    "steps": [
+     "AA fire",
+     " select AA casualties",
+     " notify AA casualties",
+     "Strategic bombing raid"
+    ]
+   },
+   {
+    "n": 10,
+    "battle": "3211c4b6-8122-4124-99d3-6f9320899a86",
+    "what": "dice",
+    "step": " select AA casualties",
+    "by": "British",
+    "rolls": [
+     {
+      "value": 1,
+      "hitAt": 1,
+      "hit": true
+     },
+     {
+      "value": 3,
+      "hitAt": 1,
+      "hit": false
+     }
+    ],
+    "hits": 1
+   },
+   {
+    "n": 11,
+    "battle": "3211c4b6-8122-4124-99d3-6f9320899a86",
+    "what": "losses",
+    "step": " notify AA casualties",
+    "of": "Germans",
+    "killed": [
+     {
+      "id": "cee17658-da51-4bac-8f1a-b342430acb75",
+      "type": "bomber",
+      "owner": "Germans"
+     }
+    ],
+    "damaged": []
+   },
+   {
+    "n": 12,
+    "battle": "3211c4b6-8122-4124-99d3-6f9320899a86",
+    "what": "lines",
+    "attacking": [
+     {
+      "owner": "Germans",
+      "type": "bomber",
+      "hitAt": 4,
+      "n": 1
+     }
+    ],
+    "defending": [
+     {
+      "owner": "British",
+      "type": "airfield",
+      "hitAt": 0,
+      "n": 1
+     },
+     {
+      "owner": "British",
+      "type": "factory_major",
+      "hitAt": 0,
+      "n": 2
+     },
+     {
+      "owner": "British",
+      "type": "harbour",
+      "hitAt": 0,
+      "n": 1
+     }
+    ]
+   },
+   {
+    "n": 13,
+    "battle": "3211c4b6-8122-4124-99d3-6f9320899a86",
+    "what": "bombing",
+    "rolls": [
+     {
+      "value": 6,
+      "hit": false,
+      "by": "bomber",
+      "plus": 2
+     }
+    ],
+    "cost": 6
+   },
+   {
+    "n": 14,
+    "battle": "3211c4b6-8122-4124-99d3-6f9320899a86",
+    "what": "step",
+    "step": "Strategic bombing raid"
+   },
+   {
+    "n": 15,
+    "battle": "3211c4b6-8122-4124-99d3-6f9320899a86",
+    "what": "end",
+    "text": "Raid causes 6 damage total.",
+    "damage": [
+     {
+      "id": "4d05ea4a-c3b7-4f14-b1ff-6295eb196fac",
+      "type": "factory_major",
+      "owner": "British",
+      "by": 6,
+      "now": 6,
+      "most": 20
+     }
+    ]
+   }
+  ],
+  "air": "f27603f5-cd1a-40e8-b97a-b12e6a12462d",
+  "raid": "3211c4b6-8122-4124-99d3-6f9320899a86"
+ }
+}

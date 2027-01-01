@@ -22,6 +22,10 @@
   // GOOGLE_CLIENT_ID: the ID of "Sign in with Google", from the Google Cloud console. While it is empty anybody can play and nobody is asked to sign in.
   // MAIL_FROM: the sender of the "it's your turn" emails, and SITE: where their links go. While they are empty none are sent. They need signing in too.
   "vars": { "GOOGLE_CLIENT_ID": "", "MAIL_FROM": "", "SITE": "" },
+  // A game on TripleA's engine (trial) can be made only where the server is told of an engine: ENGINE_URL (the engine house,
+  // triplea/house-serve.mjs), ENGINE_KEY (the same as its HOUSE_KEY: a secret, never in this file) and ENGINE_XML (the rules
+  // file as the engine house names it). Without ENGINE_URL there is no such choice and nothing of it runs. On one's own
+  // computer they go in a file of their own: npx wrangler dev --env-file .dev.vars.triplea
   // The emails go through Cloudflare's Email Sending: "send_email": [{ "name": "EMAIL", "allowed_sender_addresses": ["turns@front.example.com"] }],
   "ratelimits": [{ "name": "NEW_GAMES", "namespace_id": "194001", "simple": { "limit": 20, "period": 60 } }],
   "version_metadata": { "binding": "VERSION" },

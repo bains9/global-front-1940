@@ -15,13 +15,18 @@ const startMoney = ({ rules }, p) => {
     ?? economies(g, p).map((e) => LANDS.filter((l) => l.owner === p && economyOf(g, p, l.id) === e).reduce((n, l) => n + (l.value || 0), 0)).join(' + ');
 };
 
+/** TripleA's own computer players, by the level a seat is given to them under (the server's names: src/war.js). */
+const T_LEVELS = { 't-easy': 'TripleA Easy', 't-fast': 'TripleA Fast', 't-hard': 'TripleA Hard' };
+/** The computer players a seat of this game can be given to, as [level, name]: ours, and in a game on TripleA's engine also TripleA's own, until the war starts. */
+export const levelsFor = (room) => [...Object.entries(BOT_LEVELS).map(([id, l]) => [id, l.name]), ...(room?.engine === 'triplea' && !room.started ? Object.entries(T_LEVELS) : [])];
+
 /** The host's list for seat p: give it to the computer at one of its levels, change the level (`now`), or free it. `ask` is what an open list says. */
-export const botPicker = (p, name, now, act, ask = 'Computer…') => h('select.input.bot-pick', {
+export const botPicker = (p, name, now, act, ask = 'Computer…', levels = levelsFor(null)) => h('select.input.bot-pick', {
   'aria-label': `Computer player for ${name}`,
   on: { change: (e) => { const v = e.target.value; if (v) act(v === 'free' ? { t: 'release', power: p } : { t: 'bot', power: p, level: v }); } },
 },
 now ? null : h('option', { value: '' }, ask),
-Object.entries(BOT_LEVELS).map(([id, l]) => h('option', { value: id, selected: id === now }, now ? `Computer: ${l.name}` : l.name)),
+levels.map(([id, level]) => h('option', { value: id, selected: id === now }, now ? `Computer: ${level}` : level)),
 now ? h('option', { value: 'free' }, 'Free seat') : null);
 
 /** A game link the server doesn't know: mistyped, or the game is gone. `deleted`: it was deleted while this page was open. */
@@ -68,7 +73,7 @@ export function renderLobby(app, room, go) {
     const el = cards[p], seat = room.room.seats[p];
     const mine = seat?.mine;
     let btn;
-    const computer = () => botPicker(p, nameOf(p), seat?.bot, (msg) => act(msg, el));
+    const computer = () => botPicker(p, nameOf(p), seat?.bot, (msg) => act(msg, el), undefined, levelsFor(room.room));
     if (!seat) {
       const claim = h('button.btn.primary', { on: { click: () => act({ t: 'claim', power: p }) } }, 'Claim');
       btn = room.room.isHost ? h('div.seat-acts', computer(), claim) : claim;
@@ -82,7 +87,7 @@ export function renderLobby(app, room, go) {
         h('b', nameOf(p)),
         seat
           ? h('small', h('span', { class: `dot${seat.online ? ' on' : ''}` }), h(`span.claimed${mine ? '.me' : ''}${seat.bot ? '.bot' : ''}`, mine ? `You (${seat.name})` : seat.name))
-          : h('small', `Open · starts with ${startMoney(room.room, p)} PUs`)),
+          : h('small', room.room.engine === 'triplea' ? 'Open' : `Open · starts with ${startMoney(room.room, p)} PUs`)),
       btn || h('span')];
   }
 
@@ -112,25 +117,37 @@ export function renderLobby(app, room, go) {
     const mine = ORDER.filter((p) => r.seats[p]?.mine);
     const bots = ORDER.filter((p) => r.seats[p]?.bot).length, people = filled - bots;
     const house = houseRules(r.rules, r.options); // audit D94
-    part(head, [r.name, r.rules, filled, bots, mine.length, house], () => [
-      h('h1', r.name), h('p', `${RULESETS[r.rules]?.name ?? r.rules} · ${filled} of 9 nations claimed${bots ? ` · ${bots} by the computer` : ''}${mine.length ? ` · you hold ${mine.length}` : ''}`),
-      house.length ? h('p', `House rules: ${house.join(', ')}.`) : null]);
-    for (const p of ORDER) part(cards[p], [r.seats[p], r.rules, r.isHost], () => drawSeat(p));
-    part(foot, [r.isHost, filled < 9, !people], () => [
+    const triplea = r.engine === 'triplea'; // a game on TripleA's engine plays TripleA's own rules file: our rulesets and options are not its
+    part(head, [r.name, r.rules, r.engine, filled, bots, mine.length, house], () => [
+      h('h1', r.name), h('p', `${triplea ? 'TripleA\'s engine (trial)' : RULESETS[r.rules]?.name ?? r.rules} · ${filled} of 9 nations claimed${bots ? ` · ${bots} by the computer` : ''}${mine.length ? ` · you hold ${mine.length}` : ''}`),
+      house.length && !triplea ? h('p', `House rules: ${house.join(', ')}.`) : null]);
+    for (const p of ORDER) part(cards[p], [r.seats[p], r.rules, r.engine, r.isHost], () => drawSeat(p));
+    part(foot, [r.isHost, filled < 9, !people, starting], () => [
       h('div.grow.muted', r.isHost
         ? (filled < 9 ? 'Every nation needs a player. One person can hold several (e.g. all of the Axis), and the computer can play the rest.'
           : !people ? 'At least one nation needs a person to play it.' : 'All nations claimed. Ready when you are.')
         : 'The host starts the game once every nation is claimed.'),
       r.isHost && people && filled < 9 ? fillPicker() : null,
-      r.isHost ? h('button.btn.primary.big', { disabled: filled < 9 || !people, on: { click: () => act({ t: 'start' }) } }, 'Start the war') : null]);
-    part(settings, [r.isHost, r.rules, r.options], () => (r.isHost ? hostSettings(r) : h('p.dim', 'Ruleset: ', RULESETS[r.rules]?.blurb ?? '')));
+      r.isHost ? h('button.btn.primary.big', { disabled: starting || filled < 9 || !people, on: { click: start } }, starting ? 'Starting…' : 'Start the war') : null]);
+    part(settings, [r.isHost, r.rules, r.engine, r.options], () => (triplea
+      ? h('p.dim', 'This game is played on TripleA\'s engine: it judges every move and rolls the dice. It plays TripleA\'s own 1940 rules (its "Balanced" file), with research off. Our computer players and TripleA\'s own can both take seats. Starting takes a few seconds.')
+      : r.isHost ? hostSettings(r) : h('p.dim', 'Ruleset: ', RULESETS[r.rules]?.blurb ?? '')));
   }
+
+  /** The war is started once: a game on TripleA's engine takes a few seconds, and a second click must not ask again. */
+  let starting = false;
+  const start = () => {
+    if (starting) return;
+    starting = true;
+    update();
+    act({ t: 'start' }).finally(() => { starting = false; update(); });
+  };
 
   /** One choice for all the seats nobody has taken. */
   const fillPicker = () => h('select.input.bot-pick', {
     'aria-label': 'Let the computer play the open nations',
     on: { change: ({ target: { value: level } }) => (level ? Promise.all(ORDER.filter((p) => !room.room.seats[p]).map((power) => act({ t: 'bot', power, level }, foot))) : null) },
-  }, h('option', { value: '' }, 'Computers for the rest…'), Object.entries(BOT_LEVELS).map(([id, l]) => h('option', { value: id }, l.name)));
+  }, h('option', { value: '' }, 'Computers for the rest…'), levelsFor(room.room).map(([id, level]) => h('option', { value: id }, level)));
 
   function hostSettings(r) {
     const sel = h('select.input', { on: { change: (e) => act({ t: 'settings', rules: e.target.value }) } },

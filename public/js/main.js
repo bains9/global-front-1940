@@ -2,6 +2,7 @@
 import '../engine/board.js';
 import { h, clear } from './ui.js';
 import { renderHome, renderSignIn } from './home.js';
+import { inviteCode } from './invite.js';
 import { whoAmI, needsSignIn, onAccountChange } from './account.js';
 import { Room, rememberGame } from './net.js';
 import { renderLobby, renderMissing } from './lobby.js';
@@ -33,7 +34,8 @@ async function route() {
     if (mine !== turn) return;
     if (needsSignIn(who)) { current = renderSignIn(app, who, { game: !!m, again: route }); return; }
   }
-  if (!m) { current = renderHome(app, go, news); return; }
+  // a game on TripleA's engine is offered where the server has one, and, where it asks for an invite, to whoever came with it
+  if (!m) { current = renderHome(app, go, news, !!who?.triplea && (!who.invite || !!inviteCode())); return; }
   const room = new Room(m[1]);
   let screen = null;
   let mode = null;
@@ -48,6 +50,8 @@ async function route() {
     }
     if (!room.room) return;
     rememberGame(room.id, room.room.name);
+    // A game on TripleA's engine is played on a page of its own, which talks to this same room.
+    if (room.room.engine === 'triplea' && room.room.started) { location.replace(`/play/?g=${room.id}`); return; }
     const want = room.room.started ? 'game' : 'lobby';
     if (want !== mode) {
       screen?.destroy?.();

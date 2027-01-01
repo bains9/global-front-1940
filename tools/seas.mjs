@@ -48,7 +48,7 @@ export const RINGS = [
   [98, [[22.5, 34.5], [27, 34.4], [33, 34.25], [36.5, 34], [36.5, 31], [34.5, 30.7], [32, 30.6], [25, 29.5], ['cyrenaica|alexandria', 25.1, 31.6], [24.9, 33]]],
   [128, [[45, 36], [56, 36], [56, 48], [45, 48]]], // landlocked: planes cross it, ships can't get there
   // ------------------------------------------------------------ Caribbean and South Atlantic
-  [89, [['venezuela|british-guiana', -60, 8.5], [-60.1, 9.6], [-58.7, 11], [-58.5, 18], [-58.5, 30], [-82, 30], [-99, 27], [-99, 18], [-94, 17], [-91, 15.5], [-87.5, 14.3], [-85.8, 13], [-84.5, 10.5], [-82.7, 8.8], [-81, 8.5], [-80, 8.65], [-79.6, 9.15], [-78.2, 9.1], [-77.6, 8.4], [-77, 7.5], [-76, 6], [-68, 6]]],
+  [89, [['venezuela|british-guiana', -60, 8.5], [-60.1, 9.6], [-58.7, 11], [-58.5, 18], [-58.5, 30], [-82, 30], [-99, 27], [-99, 18], [-94, 17], [-91, 15.5], [-87.5, 14.3], [-85.8, 13], [-84.5, 10.5], [-82.7, 8.8], [-81, 8.5], [-80, 8.65], [-79.6, 9.15], [-78.2, 9.1], ['central-america|colombia', -77.37, 8.66], [-77, 7.5], [-76, 6], [-68, 6]]],
   [88, [['venezuela|british-guiana', -60, 8.5], [-60.1, 9.6], [-58.7, 11], [-58.5, 18], [-38, 18], [-38, 6], [-48.5, 6], [-51.3, 4.8], [-51.62, 4.5], ['french-guiana|brazil', -51.6, 4.3], [-55, 2], [-62, 5]]],
   [90, [[-58.5, 18], [-58.5, 30], [-38, 30], [-38, 18]]],
   [87, [['rio-de-oro|sahara', -15.6, 24], [-30, 18], [-38, 14], [-38, 6], [-27, 0], [-21, 3], ['sierra-leone|liberia', -11.5, 6.9], [-9, 12], [-14, 20]]],
@@ -335,7 +335,7 @@ export const COASTS = Object.fromEntries(`
 86: brazil
 87: french-west-africa portuguese-guinea sierra-leone
 88: british-guiana dutch-guiana french-guiana
-89: venezuela colombia central-america southeast-mexico west-indies
+89: venezuela central-america southeast-mexico west-indies
 91: portugal spain morocco rio-de-oro gibraltar
 92: spain morocco algeria gibraltar
 93: spain southern-france
@@ -359,8 +359,8 @@ export const COASTS = Object.fromEntries(`
 115: baltic-states leningrad vyborg finland sweden
 116: newfoundland
 119: scotland ireland
-120: northwest-territories prairies ontario quebec
-121: greenland quebec northwest-territories
+120: prairies ontario quebec
+121: greenland quebec prairies
 123: iceland
 125: norway
 126: norway

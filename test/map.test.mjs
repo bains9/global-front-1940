@@ -38,6 +38,14 @@ test('every sea zone serves the coasts it serves on the real map', () => {
     pairs(Object.entries(COASTS).flatMap(([s, ls]) => ls.map((l) => [s, l]))));
 });
 
+test('Alberta has Canada\'s Arctic coast, Yukon has none, and Colombia only the Pacific one, as on the real map (audit D97, D98)', () => {
+  const coast = (id) => ADJ[id].filter(isSea).sort();
+  assert.deepEqual(coast('prairies'), ['sz120', 'sz121']);
+  assert.deepEqual(coast('northwest-territories'), []);
+  assert.deepEqual(coast('colombia'), ['sz64']);
+  assert.deepEqual(coast('venezuela'), ['sz89']);
+});
+
 test('territory values add up to each power\'s real starting income', () => {
   board();
   const s = newGame({ rules: 'standard' });

@@ -40,16 +40,18 @@ const signInFirst = () => new Response('Sign in with Google to play.', { status:
 /** /api/me: who is signed in and their games, or what the page needs to offer a sign-in. */
 async function me(req, url, env) {
   const google = env.GOOGLE_CLIENT_ID || null, who = await signedIn(req, url, env), mail = mailSet(env);
+  // A game on TripleA's engine can be made here; `invite`: only with the server's invite (a test copy, where each such game runs a Java program that costs money).
+  const triplea = env.ENGINE_URL || env.ENGINE === 'container' ? { triplea: true, ...(env.ENGINE_INVITE && { invite: true }) } : {};
   const answer = (body, ...cookies) => Response.json(body, { headers: [['cache-control', 'no-store'], ...cookies.map((c) => ['set-cookie', c])] });
   if (who) {
     const account = env.ACCOUNTS.getByName(who.id);
-    return answer({ google, mail, me: { name: who.name, email: who.email, ...(mail && { mail: await account.mailOn() }) }, games: await account.games() },
+    return answer({ google, mail, ...triplea, me: { name: who.name, email: who.email, ...(mail && { mail: await account.mailOn() }) }, games: await account.games() },
       setCookie(url, 'gf_session', cookie(req, 'gf_session'), SESSION_DAYS * DAY));
   }
-  if (!google) return answer({ google, mail, me: null, games: [] });
+  if (!google) return answer({ google, mail, ...triplea, me: null, games: [] });
   // Google puts `nonce` in the token it makes. It is the fingerprint of a number only this browser has, so the token is no use in another.
   const once = cookie(req, 'gf_once')?.match(/^[0-9a-f]{48}$/)?.[0] ?? secret();
-  return answer({ google, mail, nonce: await sha256(once), me: null, games: [] }, setCookie(url, 'gf_once', once, 30 * DAY)); // as long as a page may stay open; using it ends it
+  return answer({ google, mail, ...triplea, nonce: await sha256(once), me: null, games: [] }, setCookie(url, 'gf_once', once, 30 * DAY)); // as long as a page may stay open; using it ends it
 }
 
 const GAME = /^[a-z0-9]{7}$/;
@@ -157,7 +159,9 @@ export default {
       let body;
       try { body = JSON.parse(text) ?? {}; } catch { body = {}; }
       const id = newId();
-      const r = await tellRoom(env, id, 'init', { id, name: body.name, rules: body.rules, options: body.options, token: body.token, account: who?.id });
+      // Where the server asks for an invite, a game on TripleA's engine is made only with it. Without, the game is an ordinary one.
+      const invited = !env.ENGINE_INVITE || (typeof body.invite === 'string' && body.invite === env.ENGINE_INVITE);
+      const r = await tellRoom(env, id, 'init', { id, name: body.name, rules: body.rules, options: body.options, engine: invited ? body.engine : undefined, token: body.token, account: who?.id });
       if (!r.ok) return new Response('Could not create game', { status: 500 });
       return Response.json({ id });
     }
@@ -165,14 +169,16 @@ export default {
     if (remove) return removeGame(req, url, env, remove[1], remove[2]);
     // which deployed version this is: a page asks as it opens, so it never starts with an older one's files (/sw.js)
     if (url.pathname === '/api/version') return new Response(env.VERSION?.id ?? '', { headers: { 'cache-control': 'no-store' } });
-    const m = url.pathname.match(/^\/api\/games\/([a-z0-9]{7})\/(ws|info)$/);
+    // `t/...`: the play page of a game on TripleA's engine (war.js)
+    const m = url.pathname.match(/^\/api\/games\/([a-z0-9]{7})\/(ws|info|t\/(?:game|answer|ask|back))$/);
     if (m) {
+      if (req.method === 'POST' && !ours(req, url)) return new Response('Not from here.', { status: 403 });
       const who = await signedIn(req, url, env);
       if (!who && mustSignIn(env)) return signInFirst();
       const stub = env.ROOMS.get(env.ROOMS.idFromName(m[1])), headers = new Headers(req.headers);
       headers.delete(ACCOUNT);
       if (who) headers.set(ACCOUNT, who.id);
-      return stub.fetch(new Request(new Request(`https://room/${m[1]}/${m[2]}`, req), { headers }));
+      return stub.fetch(new Request(new Request(`https://room/${m[1]}/${m[2]}${url.search}`, req), { headers }));
     }
     return env.ASSETS.fetch(req);
   },

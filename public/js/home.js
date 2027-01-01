@@ -1,6 +1,7 @@
 // The first screen, for whoever isn't signed in, and home: create a game (ruleset + options) or join one by code.
 import { h, toast } from './ui.js';
 import { RULESETS, OPTIONS, HOUSE_NOTE } from '../engine/rules.js';
+import { inviteCode } from './invite.js';
 import { me } from './net.js';
 import { miniMap } from './board.js';
 import { accountBox } from './account.js';
@@ -38,8 +39,8 @@ export function renderSignIn(app, who, { game = false, again }) {
   return { destroy() { globalThis.removeEventListener?.('online', back); } };
 }
 
-/** `who`: what the server has just said about this visitor, if it was asked. */
-export function renderHome(app, go, who = null) {
+/** `who`: what the server has just said about this visitor, if it was asked. `triplea`: a game on TripleA's engine can be made here. */
+export function renderHome(app, go, who = null, triplea = false) {
   const nameIn = h('input.input', { name: 'name', value: me.name, maxlength: 24, placeholder: 'What should others call you?', required: true });
   const titleIn = h('input.input', { name: 'title', maxlength: 60, placeholder: 'e.g. Friday night war' });
   const rules = h('div.rulesets', Object.values(RULESETS).map((r, i) => h('label.ruleset',
@@ -59,6 +60,11 @@ export function renderHome(app, go, who = null) {
     }), r.hostOptions.some((k) => OPTIONS[k].off) ? h('small.dim', HOUSE_NOTE) : '');
   };
   rules.addEventListener('change', showOptions);
+  // Where the server has TripleA's engine, a game can be made on it. Such a game plays TripleA's own rules file, so our
+  // rulesets and their options are put away while the box is ticked.
+  const engineIn = triplea ? h('input', { type: 'checkbox', name: 'engine' }) : null;
+  const rulesField = h('div.field', h('span', 'Ruleset'), rules);
+  engineIn?.addEventListener('change', () => { for (const el of [rulesField, optBox]) el.style.display = engineIn.checked ? 'none' : ''; }); // (`hidden` loses to the field's own display)
   const createBtn = h('button.btn.primary.big', { type: 'submit' }, 'Create game');
 
   const form = h('form', {
@@ -79,6 +85,7 @@ export function renderHome(app, go, who = null) {
               rules: form.querySelector('input[name=rules]:checked').value,
               options: Object.fromEntries([...optBox.querySelectorAll('input, select')].map((el) => [Object.keys(checks).find((k) => checks[k] === el), el.matches('select') ? +el.value : el.checked])),
               token: me.token,
+              ...(engineIn?.checked && { engine: 'triplea', invite: inviteCode() ?? undefined }),
             }),
           });
           if (r.status === 401) { location.reload(); return; } // signed out since, in another tab
@@ -95,7 +102,9 @@ export function renderHome(app, go, who = null) {
   },
   h('label.field', h('span', 'Your name'), nameIn),
   h('label.field', h('span', 'Game title'), titleIn),
-  h('div.field', h('span', 'Ruleset'), rules),
+  engineIn && h('label.check', engineIn, 'Play on TripleA\'s engine (trial)'),
+  engineIn && h('small.dim', 'TripleA judges every move and rolls the dice, on its own 1940 rules. Our rulesets below are not used in such a game.'),
+  rulesField,
   optBox,
   createBtn);
   showOptions();
