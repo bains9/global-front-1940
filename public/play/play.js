@@ -28,7 +28,7 @@ import { me as browser } from '/js/net.js';
 import { turnNews, sound, chime } from '/js/alert.js';
 import { follow, split } from '/js/follow.js';
 import { dice3d } from '/js/dice3d.js';
-import { tellUpdate } from '/js/install.js';
+import { tellUpdate, startOffline, canInstall, installGame } from '/js/install.js';
 
 const RULES_NAME = 'World War II G40 Balanced (TripleA)';
 const TOUCHY = matchMedia('(hover: none)').matches; // a finger, not a mouse: things are tapped, not dragged from the panel
@@ -293,10 +293,11 @@ function show(got, asked, askedEvents) {
   try { watchNews(); } catch (e) { console.error(e); }
 }
 
-// The banner for a lost connection, and the notice of a new version stored by the service worker (the original's, js/main.js, js/install.js).
+// The banner for a lost connection, and the service worker, which says when it has stored a new version (the original's, js/main.js, js/install.js).
 const lostBanner = h('div.offline', { role: 'status', hidden: true });
 document.body.append(lostBanner);
-navigator.serviceWorker?.addEventListener('message', (e) => { if (e.data?.t === 'update') tellUpdate(); });
+// (on the site the service worker keeps the game's files on this device, which is what lets a browser offer to install it; the bridge on one's own computer has none)
+if (inRoom) startOffline();
 
 // The menu (the original's, js/game.js toggleMenu): the card of what happened, the invite link, the map's looks, the
 // switches that are kept on this device, and the way home. It stands at the end of the top bar whatever the bar shows.
@@ -319,11 +320,12 @@ function menuDo(id) {
   else if (id === 'chime') { sound.on = !sound.on; if (sound.on) chime(); }
   else if (id === 'dice') dice3d.on = !dice3d.on;
   else if (id === 'follow') setFollow(!follow.on);
+  else if (id === 'install') installGame(); // the browser's own question
   else if (id === 'home') location.href = '/';
 }
 function toggleMenu() {
   if (menuWrap.querySelector('.menu')) { closeMenu(); return; }
-  const lines = menuOf({ recap: running && !!raw && !!(lastCard ?? sinceMine()), inRoom, skins: Object.entries(SKINS).map(([key, v]) => [key, v.name]), skin: board.skin, sound: sound.on, dice: dice3d.on, follow: follow.on });
+  const lines = menuOf({ recap: running && !!raw && !!(lastCard ?? sinceMine()), inRoom, skins: Object.entries(SKINS).map(([key, v]) => [key, v.name]), skin: board.skin, sound: sound.on, dice: dice3d.on, follow: follow.on, install: canInstall() });
   const menu = h('div.menu', { role: 'menu', on: { click: (e) => e.stopPropagation() } }, lines.map((x) => (x.rule ? h('hr')
     : h('button', { type: 'button', role: x.radio ? 'menuitemradio' : x.on === undefined ? 'menuitem' : 'menuitemcheckbox', ...(x.on === undefined ? {} : { 'aria-checked': String(x.on) }), on: { click: () => menuDo(x.id) } },
       `${x.on === undefined ? '' : x.on ? '● ' : '○ '}${x.label}`))));

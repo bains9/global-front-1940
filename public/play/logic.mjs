@@ -542,12 +542,12 @@ export function handOverAsk(names, who) {
  * @param inRoom  the page is a game's room, which has a link to invite with
  * @param skins   the map's looks, [[key, name]], and `skin` the one in use
  */
-export function menuOf({ recap, inRoom, skins, skin, sound, dice, follow }) {
+export function menuOf({ recap, inRoom, skins, skin, sound, dice, follow, install = false }) {
   const parts = [
     [recap && { id: 'recap', label: 'What happened since my last turn' }, inRoom && { id: 'invite', label: 'Copy invite link' }],
     skins.map(([key, name]) => ({ id: `skin:${key}`, label: `${name} map`, radio: true, on: skin === key })),
     [{ id: 'chime', label: "Chime when it's my turn", on: !!sound }, { id: 'dice', label: 'Throw the dice on screen', on: !!dice }, { id: 'follow', label: "Show the computers' turns", on: !!follow }],
-    [{ id: 'home', label: 'Leave to home screen' }]].map((part) => part.filter(Boolean)).filter((part) => part.length);
+    [install && { id: 'install', label: 'Install the game' }, { id: 'home', label: 'Leave to home screen' }]].map((part) => part.filter(Boolean)).filter((part) => part.length);
   return parts.flatMap((part, i) => (i ? [{ rule: true }, ...part] : part));
 }
 

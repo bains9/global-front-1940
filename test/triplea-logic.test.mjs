@@ -1312,6 +1312,10 @@ test('the menu lists what the original\'s does, with what is switched on marked'
   assert.deepEqual(bare.slice(0, 2), [{ id: 'skin:vintage', label: 'Vintage map', radio: true, on: true }, { id: 'skin:political', label: 'Political map', radio: true, on: false }], 'no rule stands first');
   assert.deepEqual(bare.filter((x) => x.id && !x.id.startsWith('skin:')).map((x) => `${x.id}:${x.on ?? ''}`), ['chime:true', 'dice:false', 'follow:false', 'home:']);
   assert.ok(!bare.some((x, i) => x.rule && bare[i + 1]?.rule), 'no two rules together');
+  // where the browser offers to install the game, the menu has it just above the way home, as the original's has
+  assert.ok(!menu.some((x) => x.id === 'install'), 'not offered where the browser has not offered it');
+  const can = menuOf({ recap: false, inRoom: true, skins, skin: 'vintage', sound: true, dice: false, follow: false, install: true });
+  assert.deepEqual(can.slice(-3), [{ rule: true }, { id: 'install', label: 'Install the game' }, { id: 'home', label: 'Leave to home screen' }]);
 });
 
 // ---- seats in the middle of a game (the original's keptCard and waitingCard, js/game.js): the room's seats, as it tells a page
