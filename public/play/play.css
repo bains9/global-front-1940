@@ -5,7 +5,9 @@
 .play-top .play-rules { margin-left: auto; }
 
 .side.play-side { display: flex; flex-direction: column; min-height: 0; }
-.play-main { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 16px; display: grid; gap: 14px; align-content: start; }
+/* The panel is redrawn whole at every change. The browser's scroll anchoring then moves it (20 px a press in Chrome,
+   so a second press on a count's "+" missed): it is switched off, and the panel stays where the player scrolled it. */
+.play-main { flex: 1 1 auto; min-height: 0; overflow: auto; overflow-anchor: none; padding: 16px; display: grid; gap: 14px; align-content: start; }
 .play-main h2 { margin: 0; }
 .play-main p { margin: 0; }
 .play-head { display: grid; gap: 4px; }
@@ -20,7 +22,15 @@
 .play-small { color: var(--ink-2); font-size: 13px; line-height: 1.45; }
 .play-money { border-collapse: collapse; font-size: 13px; color: var(--ink-2); }
 .play-money td { padding: 1px 14px 1px 0; }
-.play-money td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.play-money td:not(:first-child), .play-money th:not(:first-child) { text-align: right; font-variant-numeric: tabular-nums; }
+.play-money th { padding: 0 14px 2px 0; font-weight: 400; font-size: 12px; color: var(--ink-3, var(--ink-2)); }
+/* What a power collects, line by line (play.js incomeLines; the rows and notes are the original's, in app.css). */
+.play-income { gap: 4px; font-size: 14px; }
+.play-income h3 { margin: 0 0 2px; }
+.play-income .row.between { gap: 12px; align-items: baseline; }
+.play-income .row.between b { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.play-income .note { margin-top: 4px; }
+details.play-income > .section { gap: 4px; }
 .play-money tr.me td { color: var(--ink); font-weight: 600; }
 .play-dice { font: 13px/1.4 ui-monospace, Consolas, monospace; color: var(--ink-2); overflow-wrap: anywhere; }
 .play-log { flex: 0 0 32%; min-height: 120px; overflow: auto; padding: 10px 16px 14px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.45; white-space: pre-wrap; color: var(--ink-2); }
@@ -110,5 +120,11 @@
 .play-top .phasebar span { font-size: inherit; }
 .play-top .stat b { text-transform: none; letter-spacing: 0; }
 .play-top > b, .play-top #who, .play-top #where { white-space: nowrap; }
-@media (max-width: 1760px) { .play-top:has(.top-right) .play-rules { display: none; } }
-@media (max-width: 1180px) { .play-top:has(.top-right) #who { display: none; } }
+/* This bar carries more than the original's (the site's name, the way home, who is signed in), so it gives way sooner:
+   first the rules file's name, then who is signed in, then the phases that are not being played, then the site's name.
+   Below 1080 px the original's own rules wrap it (app.css). Measured on this page: with who is signed in it needs
+   about 1,495 px, without 1,375, with the one phase 1,090; a wider money label (Britain's two purses) adds up to 30. */
+@media (max-width: 1800px) { .play-top:has(.top-right) .play-rules { display: none; } }
+@media (max-width: 1600px) { .play-top:has(.top-right) #who { display: none; } }
+@media (max-width: 1430px) { .play-top .phasebar:not(.final) span:not(.on) { display: none; } }
+@media (max-width: 1180px) { .play-top:has(.top-right) > b { display: none; } }

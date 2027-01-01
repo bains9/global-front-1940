@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -297,8 +297,33 @@ function renderTop() {
     over ? h('div.phasebar.final', h('span.on', 'Game over')) : h('div.phasebar', strip.phases.map((p) => h(`span${p.on ? '.on' : p.past ? '.past' : ''}`, p.name))),
     h('div.top-right',
       h('div.stat', h('b.num', `R${strip.round}`), h('small', over ? 'Final round' : 'Round')),
+      over ? null : purseStat(raw.step.player),
       (v.theatres ?? []).map((t) => h('div.stat', { title: cities }, h('b.num', `${t.held}/${t.target}`), h('small', `Axis · ${t.name.replace('the ', '')}`))),
       h('div.stat', { title: cities }, h('b.num', `${v.capitalsTaken}/3`), h('small', 'Axis capitals taken'))));
+}
+
+/** Which of this person's income lists are unfolded: the panel is redrawn whole, so it is kept here. */
+const incomeOpen = new Set();
+/** The top bar's money: what the power to move has, and what it collects as its turn ends (the original's "German PUs · +40"). */
+function purseStat(player) {
+  const pus = raw.pus?.[player];
+  if (pus == null) return null;
+  const inc = incomeOf(raw, player), which = player === 'British' ? 'Eur ' : player === 'UK_Pacific' ? 'Pac ' : ''; // Britain's two purses, as the original shortens them
+  const why = !inc ? '' : !inc.held ? `${powerName(player)} collects nothing: its capital is in enemy hands.`
+    : `${powerName(player)} collects ${inc.land} from territory${inc.total - inc.land ? ` and ${inc.total - inc.land} in bonuses` : ''} as its turn ends${inc.atRisk ? `, less up to ${inc.atRisk} to convoy raids` : ''}.`;
+  return h('div.stat', { title: why }, h('b.num', String(pus)), h('small', inc ? `${which}PUs · +${inc.total}` : `${which}PUs`));
+}
+/** What a player collects as its turn ends, line by line: the original's "Income" section (js/game.js). Null where the engine has not said. */
+function incomeLines(player, mine = true) {
+  const inc = incomeOf(raw, player);
+  if (!inc) return null;
+  const line = (text, n, on = true) => h('div.row.between', h(`span${on ? '' : '.dim'}`, text), h(`b.num${on ? '' : '.dim'}`, n));
+  const whose = mine ? 'your' : 'its', Whose = mine ? 'Your' : 'Its';
+  return [line('Territory', String(inc.land)),
+    ...inc.bonuses.map((b) => line(b.text, b.met ? `+${b.value}` : `(${b.value})`, b.met)),
+    inc.other ? line('Other income', `${inc.other > 0 ? '+' : ''}${inc.other}`) : null,
+    !inc.held ? h('div.note.bad', `${Whose} capital is in enemy hands: no income this turn.`) : null,
+    inc.atRisk ? h('div.note.bad', `Enemy ships in ${whose} convoy zones (${inc.raided.map(placeName).join(', ')}) may cost up to ${plural(inc.atRisk, 'PU')} as the turn ends.`) : null].filter(Boolean);
 }
 
 /**
@@ -1211,6 +1236,7 @@ function placePanel(q) {
       h('span.ct.num', String(q.toPlace[type])));
   };
   const there = placing.type ? spotsFor(spots, placing.type) : [];
+  const income = incomeLines(q.seat), collects = collectWords(incomeOf(raw, q.seat));
   return [
     h('p.play-small', !n ? 'Everything is placed.' : `${TOUCHY ? 'Tap a unit, then tap an outlined place' : 'Drag a unit onto an outlined place, or click it and then the place'}, and choose how many. Ships go in the sea beside a factory.`),
     kinds.length ? h('div.play-rows', kinds.map(row)) : null,
@@ -1220,7 +1246,8 @@ function placePanel(q) {
       h('div.play-rows', there.map((p) => h('button.btn', { on: { click: () => { const id = ourZone(p.at, names); board.bringIntoView(id); openPut(id); } } }, `${placeName(p.at)}: room for ${p.max}`)))) : null,
     n && spots.length ? h('div.play-rows', h('h4', 'Room this turn'), h('div.chips', spots.map((p) => h('span.chip', `${placeName(p.at)} ${p.max}`)))) : null,
     n ? h('p.todo-line', `${plural(n, 'unit')} still to place`) : null,
-    h('div.play-actions', h('button.btn.primary.big', { on: { click: () => endPhase(q, 'End placing, and the turn?', 'Done placing', 'Ending the turn…') } }, 'Done placing'))];
+    income ? h('div.section.play-income', h('h3', 'Income'), income) : null,
+    h('div.play-actions', h('button.btn.primary.big', { on: { click: () => endPhase(q, 'End placing, and the turn?', 'Done placing', 'Ending the turn…') } }, collects ? `Done placing: ${collects}` : 'Done placing'))];
 }
 
 function researchPanel(q) {
@@ -1300,9 +1327,13 @@ function money() {
   const mine = new Set(myPlayers().map(powerOf));
   const rows = Object.entries(POWERS).map(([id, p]) => {
     const pus = id === 'uk' ? `${game.powers.uk.pus} + ${game.powers.uk.pacific?.pus ?? 0}` : game.powers[id]?.pus ?? 0;
-    return h(`tr${mine.has(id) ? '.me' : ''}`, h('td', p.name), h('td', `${pus} PUs`));
+    const gets = (SEAT_ROWS.find((r) => r.power === id)?.players ?? []).map((player) => incomeOf(raw, player)).filter(Boolean);
+    return h(`tr${mine.has(id) ? '.me' : ''}`, h('td', p.name), h('td', `${pus} PUs`), h('td', gets.length ? `+${gets.map((inc) => inc.total).join(' + ')}` : ''));
   });
-  return h('table.play-money', h('tbody', rows));
+  // this person's own powers, line by line: which bonuses each has now, whatever the step
+  const own = myPlayers().map((player) => [player, incomeOf(raw, player)]).filter(([, inc]) => inc).map(([player, inc]) =>
+    h('details.play-list.play-income', { open: incomeOpen.has(player), on: { toggle: (e) => { if (e.target.open) incomeOpen.add(player); else incomeOpen.delete(player); } } }, h('summary', `${powerName(player)}${player === 'UK_Pacific' ? ' (Pacific)' : ''}: ${inc.held ? `+${inc.total} a turn${inc.atRisk ? `, up to ${inc.atRisk} at risk` : ''}` : 'no income'}`), h('div.section', incomeLines(player))));
+  return h('div.play-rows', h('table.play-money', h('thead', h('tr', h('th', ''), h('th', 'Has'), h('th', 'Collects'))), h('tbody', rows)), own);
 }
 
 /** What this map and these rules do not share: shown, never hidden. And how quick the answers have been. */

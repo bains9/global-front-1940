@@ -224,6 +224,16 @@ test('an answer after which a computer plays is still kept before anyone hears o
   } finally { await door.close(); }
 });
 
+test('every look asks the program what each power would collect and which bonuses it has, and hands it to the page', async () => {
+  const door = await fakeDoor(), store = memoryStore();
+  try {
+    const keeper = createKeeper({ store, engine: engineOn(door), xml: 'x', autoSettle: false });
+    await keeper.newGame({ seat: 'Germans', others: 'none' });
+    await keeper.look({ log: 0 });
+    assert.match(door.stateQueries.at(-1), /[?&]objectives=1(&|$)/, 'the engine reckons them only when asked (under 3 ms)');
+  } finally { await door.close(); }
+});
+
 test('a look asks the program one thing; only when nothing answers does it ask whether a program is there', async () => {
   const door = await fakeDoor(), store = memoryStore();
   try {
@@ -299,7 +309,7 @@ test('an answer can bring back the look its page would ask for next, at no call 
     const n = door.calls.length;
     const out = await keeper.answer({ id: 1, answer: { buy: {} }, look: { log: 7, events: 3 } });
     assert.deepEqual(door.calls.slice(n), ['/answer', '/state', '/save']);
-    assert.equal(door.stateQueries.at(-1), '?log=7&events=0', 'the record from where the page has it; the battle events from where the keeper has them');
+    assert.equal(door.stateQueries.at(-1), '?log=7&events=0&objectives=1', 'the record from where the page has it; the battle events from where the keeper has them');
     assert.equal(out.view.running, true);
     assert.equal(out.view.state.question.id, 2);
     assert.deepEqual(out.view.kept, { count: store.get('kept').count, answered: 1 });
@@ -384,7 +394,7 @@ test('the keeper takes a battle\'s events in as it reads the game, counts them f
     assert.deepEqual([one.state.eventsFrom, one.state.eventsNext], [0, 2]);
     door.fight(ev('b1', 'end'));
     const two = await keeper.look({ log: 0, events: 2 });
-    assert.equal(door.stateQueries.at(-1), '?log=0&events=2', 'the program is asked from where the keeper has its list');
+    assert.equal(door.stateQueries.at(-1), '?log=0&events=2&objectives=1', 'the program is asked from where the keeper has its list');
     assert.deepEqual(told(two), ['2 b1 end']);
     assert.deepEqual([two.state.eventsFrom, two.state.eventsNext], [2, 3]);
     // a page that is behind is told from where it is; one that asked for none is told none

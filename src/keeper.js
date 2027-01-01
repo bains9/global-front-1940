@@ -177,7 +177,7 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
   const seen = (s) => { resting = s.question && !s.over && !s.failed ? bare(s) : null; return s; };
   /** `events`: where a page has the battle events, in the game's own count; null when it asked for none. */
   async function state(from = 0, events = null) {
-    const at = era, of = program, s = await call('GET', `/state?log=${from}&events=${feed.fed}`);
+    const at = era, of = program, s = await call('GET', `/state?log=${from}&events=${feed.fed}&objectives=1`);
     drain(s, of);
     if (at === era) seen(s);
     return events === null ? s : { ...s, ...battlesFrom(events) };

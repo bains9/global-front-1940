@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1198,4 +1198,53 @@ test('the phase bar: the five phases, the one being played lit, those before it 
   assert.deepEqual(bar('tech', 'germansTech'), ['Purchase', 'Combat', 'Battles', 'Non-combat', 'Place units']);
   assert.deepEqual(bar('placeNoAirCheck', 'britishPlace'), ['Purchase past', 'Combat past', 'Battles past', 'Non-combat past', 'Place units ON'], 'Britain\'s own place step');
   assert.equal(turnStrip(null, rows, () => true), null);
+});
+
+// ---- income: what a power collects as its turn ends (the original's "Income" section, js/game.js), from the engine's own reckoning
+const told = { // as the Java program tells it at the start of the 1940 game (BoardJson.collect, BoardJson.objectives)
+  collect: { Germans: { land: 30, total: 40 }, British: { land: 28, total: 34, atRisk: 6, raided: ['109 Sea Zone'] }, Italians: { land: 10, capital: false, total: 0 }, Japanese: { land: 26, total: 39 } },
+  objectives: { Germans: [{ name: 'objectiveAttachment_Germans_1_Trade_with_Russia', value: 5, met: true }, { name: 'objectiveAttachment_Germans_3_Control_Caucasus', value: 5, met: false },
+    { name: 'triggerAttachment_Germans_5_Swedish_Iron_Ore', value: 5, met: true }],
+  Japanese: [{ name: 'objectiveAttachment_Japanese_1_Trade_With_America', value: 10, met: true }] } };
+
+test('a bonus is named in plain words from the rules file\'s own name for it', () => {
+  assert.equal(bonusName('objectiveAttachment_Germans_1_Trade_with_Russia'), 'Trade with Russia');
+  assert.equal(bonusName('triggerAttachment_Germans_5_Swedish_Iron_Ore'), 'Swedish Iron Ore');
+  assert.equal(bonusName('objectiveAttachment_Germans_2_Control_Novgorod_Or_Volgograd_Or_Russia'), 'Control Novgorod or Volgograd or Russia');
+  assert.equal(bonusName('objectiveAttachment_UK_Pacific_2_Kwangtung_And_Malaya'), 'Kwangtung and Malaya', 'a player whose own name has an underscore');
+  assert.equal(bonusName('triggerAttachment_Russians_4_Archangel_Lend_Lease_Lane_War_With_Japan'), 'Archangel Lend Lease Lane War with Japan');
+  assert.equal(bonusName('objectiveAttachment_Japanese_3_Control_Honolulu_Or_Sydney_Or_Calcutta_Or_Western_United_States'), 'Control Honolulu or Sydney or Calcutta or Western United States');
+  assert.equal(bonusName('Some_Other_Name'), 'Some Other Name', 'a name of another shape is shown as it is');
+});
+
+test('what a power collects: its land, each bonus met or not, and the total the engine reckons', () => {
+  assert.deepEqual(incomeOf(told, 'Germans'), { land: 30, total: 40, other: 0, held: true, atRisk: 0, raided: [],
+    bonuses: [{ text: 'Trade with Russia', value: 5, met: true }, { text: 'Control Caucasus', value: 5, met: false }, { text: 'Swedish Iron Ore', value: 5, met: true }] });
+  // income the list does not explain is told as its own line, never lost
+  assert.equal(incomeOf(told, 'Japanese').other, 3);
+  // convoys under threat, and a capital in enemy hands
+  const british = incomeOf(told, 'British');
+  assert.deepEqual([british.atRisk, british.raided, british.bonuses], [6, ['109 Sea Zone'], []]);
+  assert.deepEqual([incomeOf(told, 'Italians').held, incomeOf(told, 'Italians').total], [false, 0]);
+  // an engine that does not say (an older one, or a player it has nothing for): nothing is made up
+  assert.equal(incomeOf({ pus: {} }, 'Germans'), null);
+  assert.equal(incomeOf(told, 'Dutch'), null);
+  assert.equal(incomeOf(null, 'Germans'), null);
+});
+
+test('the last button of a turn says what ending it collects', () => {
+  assert.equal(collectWords(incomeOf(told, 'Germans')), 'collect 40 PUs');
+  assert.equal(collectWords(incomeOf(told, 'British')), 'collect up to 34 PUs', 'the convoy dice are not thrown yet');
+  assert.equal(collectWords(incomeOf(told, 'Italians')), 'no income this turn');
+  assert.equal(collectWords({ ...incomeOf(told, 'Germans'), total: 1 }), 'collect 1 PU');
+  assert.equal(collectWords(null), '');
+});
+
+// ---- the panel is redrawn whole at every change, so the browser must not "anchor" its scroll: in Chrome each press of a
+// count's "+" moved the panel 20 px and the next press at the same spot missed (seen on the test copy, 31 Dec)
+test('the panel\'s scroll is left where the player put it when the panel is redrawn', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const css = await readFile(new URL('../public/play/play.css', import.meta.url), 'utf8');
+  const rule = /\.play-main\s*\{[^}]*\}/.exec(css)?.[0] ?? '';
+  assert.match(rule, /overflow-anchor:\s*none/, 'no scroll anchoring in the panel');
 });

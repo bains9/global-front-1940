@@ -869,13 +869,13 @@ test('a seat of ours is not offered the way back, and a look can ask for the bat
     door.fight({ battle: 'b1', what: 'start' }, { battle: 'b1', what: 'dice' }, { battle: 'b1', what: 'end' });
     const seen = (await json('GET', '/api/game?log=4&events=1')).json;
     assert.ok(seen.back);
-    assert.equal(door.stateQueries.at(-1), '?log=4&events=0');
+    assert.equal(door.stateQueries.at(-1), '?log=4&events=0&objectives=1');
     assert.deepEqual(seen.state.events.map((e) => `${e.n} ${e.what}`), ['1 dice', '2 end']);
     assert.deepEqual([seen.state.eventsFrom, seen.state.eventsNext], [1, 3]);
     assert.equal((await json('GET', '/api/game?log=4')).json.state.events, undefined, 'a look that asks for none is told none');
-    assert.equal(door.stateQueries.at(-1), '?log=4&events=3');
+    assert.equal(door.stateQueries.at(-1), '?log=4&events=3&objectives=1');
     assert.equal((await json('GET', '/api/game?events=abc')).status, 200);
-    assert.equal(door.stateQueries.at(-1), '?log=0&events=3');
+    assert.equal(door.stateQueries.at(-1), '?log=0&events=3&objectives=1');
   } finally { await bridge.stop(); await door.close(); }
 });
 

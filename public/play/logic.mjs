@@ -452,6 +452,36 @@ export function turnOf(state, players) {
   const player = state?.step?.player ?? null, turn = players.indexOf(player);
   return turn < 0 ? null : { round: state.step.round, turn, order: players, winner: state.over ? true : null };
 }
+/**
+ * A bonus in plain words, from the rules file's own name for it: "objectiveAttachment_Germans_1_Trade_with_Russia" →
+ * "Trade with Russia". The file's names begin with what kind of thing it is, the player and a number; the rest is the
+ * name. A name of another shape is shown as it is.
+ */
+export function bonusName(name) {
+  const rest = /^(?:objective|trigger)Attachment_.*?_\d+_(.+)$/.exec(name)?.[1] ?? name;
+  return rest.replace(/_/g, ' ').replace(/ (Or|And|Of|The|In|With|At|To) /g, (m) => m.toLowerCase());
+}
+/**
+ * What a player collects as its turn ends, as the engine reckons it now (state.collect, state.objectives; the original's
+ * "Income" section, js/game.js): { land, total, other, held, atRisk, raided, bonuses: [{ text, value, met }] }.
+ * `other`: income the list of bonuses does not explain; `held`: it has its capital (without it, nothing is collected);
+ * `atRisk`: the most enemy ships in its convoy zones (`raided`, in the engine's names) can take, the dice not yet
+ * thrown. Null where the engine has not said.
+ */
+export function incomeOf(state, player) {
+  const c = state?.collect?.[player];
+  if (!c) return null;
+  const bonuses = (state.objectives?.[player] ?? []).map((b) => ({ text: bonusName(b.name), value: b.value, met: !!b.met }));
+  const held = c.capital !== false, met = bonuses.reduce((n, b) => n + (b.met ? b.value : 0), 0);
+  return { land: c.land, total: c.total, other: held ? c.total - c.land - met : 0, held, atRisk: c.atRisk ?? 0, raided: c.raided ?? [], bonuses };
+}
+/** What ending the turn collects, for its last button: "collect 40 PUs". Empty where the engine has not said. */
+export function collectWords(inc) {
+  if (!inc) return '';
+  if (!inc.held) return 'no income this turn';
+  return `collect ${inc.atRisk ? 'up to ' : ''}${inc.total} PU${inc.total === 1 ? '' : 's'}`;
+}
+
 /** The five phases of a turn in the top bar's words (the original's), and where the engine's steps between them fall. */
 const BAR = [['purchase', 'Purchase'], ['combat', 'Combat'], ['battle', 'Battles'], ['noncombat', 'Non-combat'], ['place', 'Place units']];
 /** How far through the bar a step is: the index of the phase being played; a half for a step between two; -1 before them all. */
