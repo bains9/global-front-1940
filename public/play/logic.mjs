@@ -453,6 +453,23 @@ export function turnOf(state, players) {
   return turn < 0 ? null : { round: state.step.round, turn, order: players, winner: state.over ? true : null };
 }
 /**
+ * The menu's lines, in the original's order (js/game.js toggleMenu): [{ id, label, on?, radio? } | { rule: true }].
+ * `on`: a switch, and whether it is on; `radio`: one of a set of which one is on (the map's looks). A part with nothing
+ * in it leaves no rule behind.
+ * @param recap   there is a "since your last turn" card to open again
+ * @param inRoom  the page is a game's room, which has a link to invite with
+ * @param skins   the map's looks, [[key, name]], and `skin` the one in use
+ */
+export function menuOf({ recap, inRoom, skins, skin, sound, dice, follow }) {
+  const parts = [
+    [recap && { id: 'recap', label: 'What happened since my last turn' }, inRoom && { id: 'invite', label: 'Copy invite link' }],
+    skins.map(([key, name]) => ({ id: `skin:${key}`, label: `${name} map`, radio: true, on: skin === key })),
+    [{ id: 'chime', label: "Chime when it's my turn", on: !!sound }, { id: 'dice', label: 'Throw the dice on screen', on: !!dice }, { id: 'follow', label: "Show the computers' turns", on: !!follow }],
+    [{ id: 'home', label: 'Leave to home screen' }]].map((part) => part.filter(Boolean)).filter((part) => part.length);
+  return parts.flatMap((part, i) => (i ? [{ rule: true }, ...part] : part));
+}
+
+/**
  * How a game that has ended ended (the original's win screen, js/game.js `result`): { text, side, round, powers, mine },
  * or null while it is being played.
  *  - `text`: "The Allies win", "The Axis win", or "The game is over" where nobody won or the winners are of no one side;

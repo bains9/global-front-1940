@@ -135,10 +135,10 @@ details.play-income > .section { gap: 4px; }
    first the rules file's name, then who is signed in, then the phases that are not being played, then the site's name.
    Below 1080 px the original's own rules wrap it (app.css). Measured on this page: with who is signed in it needs
    about 1,495 px, without 1,375, with the one phase 1,090; a wider money label (Britain's two purses) adds up to 30. */
-@media (max-width: 1800px) { .play-top:has(.top-right) .play-rules { display: none; } }
-@media (max-width: 1600px) { .play-top:has(.top-right) #who { display: none; } }
-@media (max-width: 1430px) { .play-top .phasebar:not(.final) span:not(.on) { display: none; } }
-@media (max-width: 1180px) { .play-top:has(.top-right) > b { display: none; } }
+@media (max-width: 1900px) { .play-top:has(.top-right) .play-rules { display: none; } }
+@media (max-width: 1700px) { .play-top:has(.top-right) #who { display: none; } }
+@media (max-width: 1520px) { .play-top .phasebar:not(.final) span:not(.on) { display: none; } }
+@media (max-width: 1260px) { .play-top:has(.top-right) > b { display: none; } }
 /* A computer's turn is on the map (play.js, the computers' turns shown as they happen; the caption is the original's
    .follow, in app.css): "Your turn" is said under the caption, not over its buttons. */
 .room.showing ~ .turn-banner { top: 190px; }
@@ -149,3 +149,7 @@ details.play-income > .section { gap: 4px; }
 .play-main .over { display: grid; gap: 6px; }
 .play-main .over h2 { margin: 0; }
 .play-main .over p { margin: 0; }
+/* The menu at the end of the top bar (play.js toggleMenu; the box and its lines are the original's .menu, in app.css). */
+.play-top .menu-wrap { flex: none; }
+.play-top .menu { display: grid; }
+.play-top .menu button { font: inherit; font-size: 14px; }

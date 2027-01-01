@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1287,4 +1287,24 @@ test('a finished game says which side won, in which round, and how this person f
   // a game still being played has no result
   assert.equal(told4({ over: false, winners: [], step: { round: 5 } }, [], 4), null);
   assert.equal(told4(null, [], 4), null);
+});
+
+// ---- the menu (the original's, js/game.js toggleMenu): the recap, the invite link, the map's looks, the switches, the way home
+test('the menu lists what the original\'s does, with what is switched on marked', () => {
+  const skins = [['vintage', 'Vintage'], ['political', 'Political'], ['satellite', 'Satellite']];
+  const menu = menuOf({ recap: true, inRoom: true, skins, skin: 'political', sound: false, dice: true, follow: true, showing: false });
+  assert.deepEqual(menu, [
+    { id: 'recap', label: 'What happened since my last turn' },
+    { id: 'invite', label: 'Copy invite link' },
+    { rule: true },
+    { id: 'skin:vintage', label: 'Vintage map', radio: true, on: false }, { id: 'skin:political', label: 'Political map', radio: true, on: true }, { id: 'skin:satellite', label: 'Satellite map', radio: true, on: false },
+    { rule: true },
+    { id: 'chime', label: 'Chime when it\'s my turn', on: false }, { id: 'dice', label: 'Throw the dice on screen', on: true }, { id: 'follow', label: 'Show the computers\' turns', on: true },
+    { rule: true },
+    { id: 'home', label: 'Leave to home screen' }]);
+  // nothing to tell again yet, and a page that is not a game's room has no link to give
+  const bare = menuOf({ recap: false, inRoom: false, skins, skin: 'vintage', sound: true, dice: false, follow: false });
+  assert.deepEqual(bare.slice(0, 2), [{ id: 'skin:vintage', label: 'Vintage map', radio: true, on: true }, { id: 'skin:political', label: 'Political map', radio: true, on: false }], 'no rule stands first');
+  assert.deepEqual(bare.filter((x) => x.id && !x.id.startsWith('skin:')).map((x) => `${x.id}:${x.on ?? ''}`), ['chime:true', 'dice:false', 'follow:false', 'home:']);
+  assert.ok(!bare.some((x, i) => x.rule && bare[i + 1]?.rule), 'no two rules together');
 });

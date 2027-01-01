@@ -6,7 +6,7 @@
 // which knows who is signed in and who holds which seat. net.js is where the two differ. What can be decided without a
 // screen is in logic.mjs (what to send) and story.mjs (the record, read), and tested there.
 import '/engine/board.js';
-import { Board } from '/js/board.js';
+import { Board, SKINS } from '/js/board.js';
 import { loadPieces } from '/js/pieces.js';
 import { h, clear, stepper, unitIcon, emblem, ask, plural, toast } from '/js/ui.js';
 import { getRules, victoryStatus } from '/engine/index.js';
@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -27,6 +27,7 @@ import { battlesOfScenes } from './battle.mjs';
 import { me as browser } from '/js/net.js';
 import { turnNews, sound, chime } from '/js/alert.js';
 import { follow, split } from '/js/follow.js';
+import { dice3d } from '/js/dice3d.js';
 
 const RULES_NAME = 'World War II G40 Balanced (TripleA)';
 const TOUCHY = matchMedia('(hover: none)').matches; // a finger, not a mouse: things are tapped, not dragged from the panel
@@ -285,6 +286,40 @@ function show(got, asked, askedEvents) {
   take(got.state);
   if (fresh) { primed = true; fightNews(fights.events.filter((e) => e.n >= fresh.from), fresh.first); }
   try { watchNews(); } catch (e) { console.error(e); }
+}
+
+// The menu (the original's, js/game.js toggleMenu): the card of what happened, the invite link, the map's looks, the
+// switches that are kept on this device, and the way home. It stands at the end of the top bar whatever the bar shows.
+const menuWrap = h('div.menu-wrap');
+const menuBtn = h('button.btn.ghost', { type: 'button', 'aria-haspopup': 'true', 'aria-expanded': 'false', on: { click: (e) => { e.stopPropagation(); toggleMenu(); } } }, 'Menu');
+menuWrap.append(menuBtn);
+document.querySelector('.play-top').append(menuWrap);
+function closeMenu() { menuWrap.querySelector('.menu')?.remove(); menuBtn.setAttribute('aria-expanded', 'false'); document.removeEventListener('click', closeMenu); }
+/** Whether the computers' turns are shown: the original's own setting. Switched off, what is on the map and in line goes, and no battle stays kept back. */
+function setFollow(on) {
+  follow.on = on;
+  if (!on) { watching.queue = []; releaseFights(); if (watching.showing) nextShow(); }
+  watching.since = rec.lines.length;
+}
+function menuDo(id) {
+  closeMenu();
+  if (id === 'recap') { card = lastCard ?? sinceMine(); render(); panel.scrollTop = 0; }
+  else if (id === 'invite') navigator.clipboard?.writeText(`${location.origin}/g/${net.game}`).then(() => toast('Invite link copied.'), () => toast('The link could not be copied.')) ?? toast('The link could not be copied.');
+  else if (id.startsWith('skin:')) board.setSkin(id.slice(5));
+  else if (id === 'chime') { sound.on = !sound.on; if (sound.on) chime(); }
+  else if (id === 'dice') dice3d.on = !dice3d.on;
+  else if (id === 'follow') setFollow(!follow.on);
+  else if (id === 'home') location.href = '/';
+}
+function toggleMenu() {
+  if (menuWrap.querySelector('.menu')) { closeMenu(); return; }
+  const lines = menuOf({ recap: running && !!raw && !!(lastCard ?? sinceMine()), inRoom, skins: Object.entries(SKINS).map(([key, v]) => [key, v.name]), skin: board.skin, sound: sound.on, dice: dice3d.on, follow: follow.on });
+  const menu = h('div.menu', { role: 'menu', on: { click: (e) => e.stopPropagation() } }, lines.map((x) => (x.rule ? h('hr')
+    : h('button', { type: 'button', role: x.radio ? 'menuitemradio' : x.on === undefined ? 'menuitem' : 'menuitemcheckbox', ...(x.on === undefined ? {} : { 'aria-checked': String(x.on) }), on: { click: () => menuDo(x.id) } },
+      `${x.on === undefined ? '' : x.on ? '● ' : '○ '}${x.label}`))));
+  menuWrap.append(menu);
+  menuBtn.setAttribute('aria-expanded', 'true');
+  setTimeout(() => document.addEventListener('click', closeMenu), 0);
 }
 
 // The top bar (the original's, js/game.js renderTop): the nine powers in the order they play, the one whose turn it
@@ -768,6 +803,11 @@ function openCard() {
   card = recap.empty ? null : { from: recap.since, opening: recap.opening, powers: words(recap, cardWords) };
   if (card) lastCard = card; else markSeen();
 }
+/** What has happened since this person's own last step, as a card: for the menu, whenever it is asked for. Null with nothing to tell. */
+function sinceMine() {
+  const recap = recapOf(rec.lines, rec.steps, 0, myPlayers());
+  return recap.empty ? null : { from: recap.since, opening: recap.opening, powers: words(recap, cardWords) };
+}
 /** A scene of the record, as what the board draws: moves as arrows, and the places fought over. */
 function drawScene(scene) {
   const zone = (name) => ourZone(name, names);
@@ -951,15 +991,14 @@ function watchPanel() {
     told.length ? h('section.play-card', { 'aria-label': 'What came of the turn' }, told.map((p) => h('div.play-card-power', h('h4', p.title), h('ul', p.lines.map((line) => h('li', line)))))) : null,
     x.stage === 'after' && !told.length ? h('p.play-small', 'It attacked nothing.') : null,
     h('p.play-small', 'The game does not wait for this: when it is your turn you can skip it all (Esc).'),
-    followSwitch()].filter(Boolean);
-}
-/** Whether the computers' turns are shown: kept on this device (the original's own switch, and the same one). */
-function followSwitch() {
-  if (!running || !raw) return null;
-  return h('label.check.play-small', h('input', { type: 'checkbox', checked: follow.on, on: { change: (e) => { follow.on = e.target.checked; if (!follow.on) { watching.queue = []; releaseFights(); if (watching.showing) nextShow(); } watching.since = rec.lines.length; } } }), 'Show the computers\' turns on the map');
+    h('p.play-small', 'You can turn this off in the menu.')].filter(Boolean);
 }
 document.addEventListener('visibilitychange', () => { if (watching.showing) runClock(); });
-document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && watching.showing && !document.querySelector('dialog[open]')) { e.preventDefault(); skipShows(); } });
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+  if (menuWrap.querySelector('.menu')) { e.preventDefault(); closeMenu(); menuBtn.focus(); } // an open menu closes first
+  else if (watching.showing) { e.preventDefault(); skipShows(); }
+});
 
 // ---- the screen
 function render() {
@@ -1003,7 +1042,7 @@ function render() {
   // Built first, then put on the page: a part that throws leaves the old panel standing and says so, never a blank one.
   let parts;
   // (in a game that has ended the place clicked is told right under the result: the map is there to be looked over)
-  try { parts = watched ? watchPanel() : [head(), note(), playBar(), raw?.over ? placeBox() : null, cardBox(), ...body(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), chimeSwitch(), followSwitch(), odd()].filter(Boolean); }
+  try { parts = watched ? watchPanel() : [head(), note(), playBar(), raw?.over ? placeBox() : null, cardBox(), ...body(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), odd()].filter(Boolean); }
   catch (e) { console.error(e); parts = [h('div.note.bad', { role: 'alert' }, 'This panel could not be drawn. The game is unharmed; it is tried again at the next look.')]; drawn = null; }
   // The whole panel is made anew, so what had the focus is found again: the same kind of control with the same words.
   const mark = (el) => `${el.tagName}|${el.id || el.getAttribute('aria-label') || el.textContent.slice(0, 60)}`;
@@ -1529,11 +1568,6 @@ const PANELS = { purchase: buyPanel, move: movePanel, losses: lossesPanel, place
   confirm: confirmPanel, pickPlace: pickPlacePanel, pickUnits: pickUnitsPanel };
 
 /** Every power's money, the person's own first. */
-/** The chime for one's turn: off unless asked for, and kept on this device (the original's own switch). Switched on, it plays once, to be heard. */
-function chimeSwitch() {
-  if (!running || !raw || !myPlayers().length) return null;
-  return h('label.check.play-small', h('input', { type: 'checkbox', checked: sound.on, on: { change: (e) => { sound.on = e.target.checked; if (sound.on) chime(); } } }), 'Chime when it is my turn');
-}
 function money() {
   if (!raw) return null;
   const mine = new Set(myPlayers().map(powerOf));
