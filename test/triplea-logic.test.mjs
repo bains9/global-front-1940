@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -342,6 +342,11 @@ test('what would be lost if the phase ended now', () => {
     { kind: 'unplaced', places: [], text: '2 Infantry, 1 Tank are not placed yet. They stay in hand for a later turn.' }]);
   assert.deepEqual(warningsFor({ kind: 'place', seat: 'Germans', toPlace: {} }, null, board, place, pieceName), []);
   assert.deepEqual(warningsFor({ kind: 'move', phase: 'combat', seat: 'Germans' }, null, {}, place, pieceName), [], 'with no word from the engine there is nothing to warn of');
+  // planes that wait at sea for a carrier that was bought are not lost as the moves end: they are spoken of apart, and not as a loss
+  assert.deepEqual(warningsFor({ kind: 'move', phase: 'noncombat', seat: 'Germans' }, { cannotLand: ['110 Sea Zone', 'France'], waiting: ['110 Sea Zone'], cannotFight: [] }, {}, place, pieceName), [
+    { kind: 'land', places: ['France'], text: 'Planes in France have nowhere to land as things stand, and would be lost.' },
+    { kind: 'wait', places: ['110 Sea Zone'], text: 'Planes in 110 Sea Zone wait for a new carrier: place one there this turn, or they are lost.' }]);
+  assert.deepEqual(warningsFor({ kind: 'move', phase: 'noncombat', seat: 'Germans' }, { cannotLand: ['110 Sea Zone'], waiting: ['110 Sea Zone'] }, {}, place, pieceName).map((w) => w.kind), ['wait']);
 });
 
 test('a battle\'s rounds, from the engine\'s events', () => {
@@ -1372,3 +1377,88 @@ test('the undo key takes back the last thing done, or else goes back into the ph
   assert.equal(undoKey({ mine: false, made, before: { step: 'germansCombatMove' } }), null, 'only on one\'s own question');
   assert.equal(undoKey({ mine: true, made: undefined, before: null }), null);
 });
+
+// ---- what stands to be lost, as the phase is now (the original's red cards, plates and line: js/atrisk.js, js/game.js riskCards)
+const RISK_NAMES = { infantry: 'Infantry', fighter: 'Fighter', tactical_bomber: 'Tactical Bomber', bomber: 'Bomber', transport: 'Transport', destroyer: 'Destroyer', carrier: 'Carrier' };
+const unitN = (kind, n) => `${n} ${RISK_NAMES[kind]}${n > 1 && kind !== 'infantry' ? 's' : ''}`;
+const riskBoard = {
+  France: { units: { Germans: { infantry: 3, fighter: 2, tactical_bomber: 1 }, Italians: { fighter: 1 } } },
+  '110 Sea Zone': { sea: true, units: { Germans: { fighter: 2 } }, aboard: [{ ship: 's1', type: 'transport', owner: 'Germans', holds: [{ id: 'i1', type: 'infantry', owner: 'Germans' }] }] },
+  '111 Sea Zone': { sea: true, units: { Germans: { fighter: 2, bomber: 1, destroyer: 1 }, Italians: { carrier: 1 } } },
+  '112 Sea Zone': { sea: true, units: { Germans: { transport: 2 }, British: { destroyer: 1 } } },
+};
+const riskWords = { place: (t) => t, unit: unitN };
+
+test('planes still in the air as the moves without fighting go on stand in a red card, a row for each place', () => {
+  const got = standingRisks({ kind: 'move', phase: 'noncombat', seat: 'Germans' }, { cannotLand: ['110 Sea Zone', 'France'], cannotFight: [] }, riskBoard, riskWords);
+  assert.deepEqual(got.cards, [{ kind: 'plane', level: 'risk', title: 'Planes still to land', advice: 'A plane that has not landed when this phase ends is lost.',
+    rows: [{ place: '110 Sea Zone', who: '2 Fighters', n: 2 }, { place: 'France', who: '2 Fighters, 1 Tactical Bomber', n: 3 }] }], 'only this power\'s planes, not the infantry, not an ally\'s fighter');
+  assert.equal(got.line, '5 planes will be lost if you end this now');
+  assert.deepEqual(got.marks, { '110 Sea Zone': { level: 'risk', label: '2 must land', types: { fighter: 2 } }, France: { level: 'risk', label: '3 must land', types: { fighter: 2, tactical_bomber: 1 } } },
+    'the map is told which pieces to ring: it draws them when zoomed in');
+  assert.deepEqual(got.notes, ['1 Infantry is still aboard a ship in 110 Sea Zone. It stays aboard this turn.'], 'troops still aboard are a thing to know, not a loss');
+});
+
+test('over a deck with too little room only some of the planes are lost, and no number is promised', () => {
+  const got = standingRisks({ kind: 'move', phase: 'noncombat', seat: 'Germans' }, { cannotLand: ['111 Sea Zone'] }, riskBoard, riskWords);
+  assert.deepEqual(got.cards[0].rows, [{ place: '111 Sea Zone', who: 'Some of 2 Fighters, 1 Bomber', n: 3, some: true }]);
+  assert.equal(got.line, 'Planes will be lost if you end this now');
+  assert.deepEqual(got.marks, { '111 Sea Zone': { level: 'risk', label: 'planes must land', types: { fighter: 2, bomber: 1 } } });
+  assert.equal(standingRisks({ kind: 'move', phase: 'noncombat', seat: 'Germans' }, { cannotLand: ['France'] }, riskBoard, riskWords).line, '3 planes will be lost if you end this now');
+  assert.equal(standingRisks({ kind: 'move', phase: 'noncombat', seat: 'Italians' }, { cannotLand: ['France'] }, riskBoard, riskWords).line, '1 plane will be lost if you end this now');
+});
+
+test('while attacks are made, units sent where they cannot fight stand in a red card; planes in the air are as they should be', () => {
+  const got = standingRisks({ kind: 'move', phase: 'combat', seat: 'Germans' }, { cannotLand: ['France'], cannotFight: ['112 Sea Zone'] }, riskBoard, riskWords);
+  assert.deepEqual(got.cards, [{ kind: 'fight', level: 'lost', title: 'Cannot fight there', advice: 'They cannot fight the enemy there. Send something that can fight with them, or take the move back.',
+    rows: [{ place: '112 Sea Zone', who: '2 Transports', n: 2 }] }]);
+  assert.equal(got.line, '2 units cannot fight where they are');
+  assert.deepEqual(got.marks, { '112 Sea Zone': { level: 'lost', label: '2 cannot fight', types: { transport: 2 } } });
+  assert.deepEqual(got.notes, [], 'troops aboard are spoken of once the attacks are over');
+});
+
+test('while placing, planes that flew out to meet a new carrier stand in a red card until it is placed', () => {
+  const got = standingRisks({ kind: 'place', seat: 'Germans', toPlace: { carrier: 1 } }, { cannotLand: ['110 Sea Zone'] }, riskBoard, riskWords);
+  assert.deepEqual(got.cards, [{ kind: 'deck', level: 'lost', title: 'Waiting for a carrier', advice: 'Lost unless you place a new carrier there.', rows: [{ place: '110 Sea Zone', who: '2 Fighters', n: 2 }] }]);
+  assert.equal(got.line, '2 planes will be lost if you end this now');
+  assert.deepEqual(got.marks, { '110 Sea Zone': { level: 'lost', label: '2 need a carrier', types: { fighter: 2 } } });
+  assert.deepEqual(got.notes, []);
+});
+
+test('planes that wait at sea for a carrier that was bought are not lost as the moves end, and their card says so', () => {
+  const q = { kind: 'move', phase: 'noncombat', seat: 'Germans' };
+  const got = standingRisks(q, { cannotLand: ['110 Sea Zone', 'France'], waiting: ['110 Sea Zone'] }, riskBoard, riskWords);
+  assert.deepEqual(got.cards, [
+    { kind: 'plane', level: 'risk', title: 'Planes still to land', advice: 'A plane that has not landed when this phase ends is lost.', rows: [{ place: 'France', who: '2 Fighters, 1 Tactical Bomber', n: 3 }] },
+    { kind: 'deck', level: 'risk', title: 'Waiting for a carrier', advice: 'Safe as this phase ends. Lost at the end of your turn unless you place a new carrier there.', rows: [{ place: '110 Sea Zone', who: '2 Fighters', n: 2 }] }]);
+  assert.equal(got.line, '3 planes will be lost if you end this now', 'those that wait are not counted');
+  assert.deepEqual(got.marks, { France: { level: 'risk', label: '3 must land', types: { fighter: 2, tactical_bomber: 1 } }, '110 Sea Zone': { level: 'risk', label: '2 need a carrier', types: { fighter: 2 } } });
+  const only = standingRisks(q, { cannotLand: ['110 Sea Zone'], waiting: ['110 Sea Zone'] }, riskBoard, riskWords);
+  assert.equal(only.line, null, 'nothing is lost by ending the moves');
+  assert.deepEqual(only.cards.map((c) => c.kind), ['deck']);
+});
+
+test('with nothing at stake, or no word from the engine, nothing stands', () => {
+  const none = { cards: [], notes: [], line: null, marks: {} };
+  assert.deepEqual(standingRisks({ kind: 'move', phase: 'noncombat', seat: 'Germans' }, { cannotLand: [], cannotFight: [] }, {}, riskWords), none);
+  assert.deepEqual(standingRisks({ kind: 'move', phase: 'combat', seat: 'Germans' }, null, riskBoard, riskWords), none);
+  assert.deepEqual(standingRisks({ kind: 'purchase', seat: 'Germans' }, { cannotLand: ['France'] }, riskBoard, riskWords), none);
+  assert.deepEqual(standingRisks(null, null, null, riskWords), none);
+  // a place the engine names where the board shows none of this power's planes is still told, without a count
+  const bare = standingRisks({ kind: 'move', phase: 'noncombat', seat: 'Germans' }, { cannotLand: ['Poland'] }, riskBoard, riskWords);
+  assert.deepEqual(bare.cards[0].rows, [{ place: 'Poland', who: 'Planes', n: 0, some: true }]);
+  assert.deepEqual(bare.marks, { Poland: { level: 'risk', label: 'planes must land', types: {} } }, 'a mark always names its kinds, even none: the map reads them');
+});
+
+test('a loss that was not there a moment ago is said aloud once; planes still to land are not news', () => {
+  const q = { kind: 'move', phase: 'combat', seat: 'Germans' };
+  const before = standingRisks(q, { cannotFight: [] }, riskBoard, riskWords), now = standingRisks(q, { cannotFight: ['112 Sea Zone'] }, riskBoard, riskWords);
+  assert.deepEqual(freshRisks(before, now), ['2 Transports in 112 Sea Zone cannot fight there.']);
+  assert.deepEqual(freshRisks(now, now), [], 'told once');
+  assert.deepEqual(freshRisks(null, now), [], 'a page just opened shows the card, and says nothing aloud');
+  const land = standingRisks({ kind: 'move', phase: 'noncombat', seat: 'Germans' }, { cannotLand: ['France'] }, riskBoard, riskWords);
+  assert.deepEqual(freshRisks(before, land), []);
+  const deck = standingRisks({ kind: 'place', seat: 'Germans' }, { cannotLand: ['110 Sea Zone'] }, riskBoard, riskWords);
+  assert.deepEqual(freshRisks(land, deck), ['2 Fighters in 110 Sea Zone are waiting for a carrier. Lost unless you place a new carrier there.']);
+});
+

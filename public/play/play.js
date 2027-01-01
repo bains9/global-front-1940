@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -104,6 +104,7 @@ let roomTitle = '', turnWas = null, turnBanner = null, chimedFor = null; // "You
 let placeKind = null, placesShownFor = null;     // the kind last picked, kept from one placing to the next; the placing whose places the map was last brought to
 let losing = null;                               // losses: { killed: { theirType: n }, hit: [ids] }
 let picking = {}, warned = new Set();           // pickUnits counts; places a warning names
+let standing = { key: null, q: null, facts: null, said: null }; // what stands to be lost: the engine's `risks` for this state of the person's question; what was last told aloud
 let madeAt = { phase: null, n: 0 };              // how many moves this phase had made when its question was last taken up, to tell a move just made
 let acting = null, trouble = null, timer = null; // what is being sent, what went wrong, the next look
 let misses = 0;                                  // looks that have failed in a row: each is tried a little later, and after LOOK_TRIES none by the clock
@@ -285,6 +286,7 @@ function show(got, asked, askedEvents) {
     fresh = got.state.eventsNext !== undefined && (!primed || fights.next !== before) ? { from: before, first: !primed || fights.next < before } : null;
   }
   take(got.state);
+  askRisks().catch((e) => console.error(e));
   if (fresh) { primed = true; fightNews(fights.events.filter((e) => e.n >= fresh.from), fresh.first); }
   try { watchNews(); } catch (e) { console.error(e); }
 }
@@ -775,6 +777,57 @@ function dragBought(e, type) {
   addEventListener('pointermove', move); addEventListener('pointerup', stop);
 }
 
+// ---- what stands to be lost (the original's red cards, plates on the map and line over the button: js/game.js riskCards)
+/**
+ * Asks the engine what stands to be lost, once for each state of this person's moving or placing. What it said of the
+ * state before stays up until the new word is in, so the cards do not blink at every move.
+ */
+async function askRisks() {
+  const q = raw?.question, on = running && !waking && raw && !raw.over && q && mineNow() && (q.kind === 'move' || q.kind === 'place');
+  // (between this person's questions nothing stands; a loss that shows when the next one opens is news, unless the page has only just opened)
+  if (!on) { standing = { key: null, q: null, facts: null, said: standing.said && standingRisks(null, null, null, {}) }; return; }
+  const key = `${q.id}|${raw.answered ?? ''}|${(q.made ?? []).length}`;
+  if (standing.key === key) return;
+  const same = standing.q === q.id;
+  standing = { key, q: q.id, facts: same ? standing.facts : null, said: standing.said };
+  const facts = await net.ask({ id: q.id, what: 'risks' }).catch(() => null);
+  if (standing.key !== key || raw?.question?.id !== q.id) return;
+  standing.facts = facts ?? { cannotLand: [], cannotFight: [] };
+  // a loss that was not there a moment ago is said aloud, wherever the person is looking
+  const now = risksNow();
+  for (const text of freshRisks(standing.said, now, placeName).slice(0, 3)) toast(text, 'lost');
+  standing.said = now;
+  render();
+}
+/** What stands to be lost in the question now open, as the engine last said; nothing while it has not said. */
+function risksNow() {
+  const q = raw?.question;
+  return standingRisks(q && standing.q === q.id && standing.facts && mineNow() ? q : null, standing.facts, raw?.board, { place: placeName, unit: cardWords.unit });
+}
+/** Goes to units at risk and picks them (of planes still to land, the planes alone): the map then shows where they can go. */
+function showRisk(row, kind) {
+  const id = ourZone(row.place, names), q = raw.question;
+  if (!id) return;
+  board.centerOn(id, Math.max(board.cam.k, board.minK() * 2));
+  if (q.kind !== 'move') { looked = id; render(); return; }
+  select(id);
+  const planes = sel && kind === 'plane' ? linesOf(raw.board, sel.name, q.seat).filter((l) => ['fighter', 'tactical_bomber', 'bomber'].includes(l.key)) : [];
+  if (planes.length) { sel.counts = Object.fromEntries(planes.map((l) => [l.key, l.count])); askReach(); }
+}
+/** The red cards at the top of the panel: one for each kind of loss, a row for each place, and a way to go there. */
+function riskCards() {
+  const { cards, notes } = risksNow();
+  return [...cards.map((c) => h(`section.risk.${c.level}`, { role: 'status' }, h('h3', c.title),
+    c.rows.map((row) => h('div.risk-row', h('b', row.who), h('span', placeName(row.place)),
+      h('button.btn.small', { type: 'button', 'aria-label': `Show ${row.who} in ${placeName(row.place)}`, on: { click: () => showRisk(row, c.kind) } }, 'Show'))),
+    h('p', c.advice))), ...notes.map((text) => h('div.note', text))];
+}
+/** The same in a line over the button that ends the phase, which stays in view however far the panel is scrolled. */
+function riskLine() {
+  const { line } = risksNow();
+  return line ? h('p.risk-line', line) : null;
+}
+
 /** Ends a phase, after a yes that names whatever would be lost. */
 async function endPhase(q, question, yes, saying) {
   let warnings = [];
@@ -1118,12 +1171,13 @@ function render() {
   // what has been placed this turn is marked on the map: "+N new" under the stack, as in the original
   // (of a computer's turn being shown: what it placed)
   const newUnits = watched ? { made: watched.placed.map((x) => ({ at: x.place, units: { [x.kind]: x.n } })), owner: watched.turn.p } : !scene && mine && q.kind === 'place' ? { made: q.made, owner: powerOf(q.seat) } : null;
-  board.setRisk(newUnits ? placedMarks(newUnits.made, { zone: (name) => ourZone(name, names), unit: (type) => UNIT[type] ?? null, name: pieceName, owner: newUnits.owner }) : {});
+  const atStake = !scene && !watched && mine ? Object.fromEntries(Object.entries(risksNow().marks).map(([name, m]) => [ourZone(name, names), { ...m, types: Object.fromEntries(Object.entries(m.types).map(([type, n]) => [UNIT[type], n]).filter(([type]) => type)), owner: powerOf(q.seat) }]).filter(([id]) => id)) : {};
+  board.setRisk({ ...(newUnits ? placedMarks(newUnits.made, { zone: (name) => ourZone(name, names), unit: (type) => UNIT[type] ?? null, name: pieceName, owner: newUnits.owner }) : {}), ...atStake });
 
   // Built first, then put on the page: a part that throws leaves the old panel standing and says so, never a blank one.
   let parts;
   // (in a game that has ended the place clicked is told right under the result: the map is there to be looked over)
-  try { parts = watched ? watchPanel() : [head(), note(), keptCard(), playBar(), raw?.over ? placeBox() : null, ...body(), beforeBox(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), odd()].filter(Boolean); }
+  try { parts = watched ? watchPanel() : [head(), note(), keptCard(), ...riskCards(), playBar(), raw?.over ? placeBox() : null, ...body(), beforeBox(), raw?.over ? null : placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), odd()].filter(Boolean); }
   catch (e) { console.error(e); parts = [h('div.note.bad', { role: 'alert' }, 'This panel could not be drawn. The game is unharmed; it is tried again at the next look.')]; drawn = null; }
   // The whole panel is made anew, so what had the focus is found again: the same kind of control with the same words.
   const mark = (el) => `${el.tagName}|${el.id || el.getAttribute('aria-label') || el.textContent.slice(0, 60)}`;
@@ -1494,7 +1548,7 @@ function movePanel(q) {
   const raids = attack && !target ? raidsNow() : [];
   if (raids.length) out.push(h('p.play-small', `Bombing raid planned on ${raids.map(placeName).join(' and on ')}. The bombers bomb; they do not fight the units there.`));
   const done = () => (attack ? endPhase(q, 'End your attack moves? The battles are fought next.', 'Fight the battles', 'Ending the phase…') : endPhase(q, 'End your moves?', 'End moves', 'Ending the phase…'));
-  out.push(h('div.play-actions',
+  out.push(riskLine(), h('div.play-actions',
     h(`button.btn.big${target ? '' : '.primary'}`, { on: { click: done } }, attack ? 'Done attacking' : 'Done moving'),
     sel && h('button.btn', { on: { click: () => { sel = null; reach = null; target = null; drop = null; render(); } } }, 'Clear selection')));
   out.push(h('p.play-small', attack ? 'Battles are fought when you end this phase. Only planes move in both phases: a ship that sails now stays put after the battles, though units aboard it can still land.'
@@ -1631,6 +1685,7 @@ function placePanel(q) {
     n && spots.length ? h('div.play-rows', h('h4', 'Room this turn'), h('div.chips', spots.map((p) => h('span.chip', `${placeName(p.at)} ${p.max}`)))) : null,
     n ? h('p.todo-line', `${plural(n, 'unit')} still to place`) : null,
     income ? h('div.section.play-income', h('h3', 'Income'), income) : null,
+    riskLine(),
     h('div.play-actions', h('button.btn.primary.big', { on: { click: () => endPhase(q, 'End placing, and the turn?', 'Done placing', 'Ending the turn…') } }, collects ? `Done placing: ${collects}` : 'Done placing'))];
 }
 

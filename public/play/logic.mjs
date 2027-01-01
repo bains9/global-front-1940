@@ -987,14 +987,97 @@ export function landedAt(made, at, isSea) {
 
 // ---------------------------------------------------------------- warnings before a phase ends
 
+/** This seat's troops still aboard ships: { counts: { type: n }, places: [engine names] }. */
+function aboardOf(q, board) {
+  const counts = {}, places = [];
+  for (const [name, t] of Object.entries(board ?? {})) {
+    const mine = (t.aboard ?? []).flatMap((s) => s.holds).filter((u) => u.owner === q.seat);
+    if (!mine.length) continue;
+    places.push(name);
+    for (const u of mine) counts[u.type] = (counts[u.type] ?? 0) + 1;
+  }
+  return { counts, places };
+}
+const aboardWords = (who, n, places) => (n === 1 ? `${who} is still aboard a ship in ${and(places)}. It stays aboard this turn.` : `${who} are still aboard ships in ${and(places)}. They stay aboard this turn.`);
+
+const PLANES = new Set(['fighter', 'tactical_bomber', 'bomber']);
+/**
+ * What stands to be lost as the phase is now, for the red cards at the top of the panel, the plates on the map and the
+ * line over the button that ends the phase (the original's atRisk and riskMarks, js/atrisk.js). The facts are the
+ * engine's (`risks`: { cannotLand, waiting, cannotFight }, places by its names) and its board; no rule is worked out here.
+ * { cards: [{ kind: 'fight' | 'plane' | 'deck', level: 'lost' | 'risk', title, advice, rows: [{ place, who, n, some? }] }],
+ *   notes: [text], line: text | null, marks: { place: { level, label, types: { kind: n } } } }.
+ * A mark's `types` are the pieces it is about, in the engine's kinds: the map rings them when it draws pieces one by one.
+ * `some`: over a deck with too little room only some of the planes there are lost, and which is the engine's to say.
+ * @param words  { place(name), unit(kind, n) }
+ */
+export function standingRisks(q, risks, board, { place, unit }) {
+  const out = { cards: [], notes: [], line: null, marks: {} };
+  if (!q || (q.kind !== 'move' && q.kind !== 'place')) return out;
+  const mine = (name, only) => Object.entries(board?.[name]?.units?.[q.seat] ?? {}).filter(([type, n]) => n > 0 && !BASE[type] && (!only || only.has(type))).sort((a, b) => rank(a[0]) - rank(b[0]));
+  const said = (list) => list.map(([type, n]) => unit(type, n)).join(', '), count = (list) => list.reduce((a, [, n]) => a + n, 0);
+  const sum = (rows) => rows.reduce((a, r) => a + r.n, 0);
+  if (q.kind === 'move' && q.phase === 'combat' && risks?.cannotFight?.length) {
+    const rows = risks.cannotFight.map((name) => { const list = mine(name), n = count(list); return { place: name, who: n ? said(list) : 'Units', n }; }), n = sum(rows);
+    out.cards.push({ kind: 'fight', level: 'lost', title: 'Cannot fight there', advice: 'They cannot fight the enemy there. Send something that can fight with them, or take the move back.', rows });
+    out.line = n === 1 ? '1 unit cannot fight where it is' : `${n || 'Some'} units cannot fight where they are`;
+    for (const r of rows) out.marks[r.place] = { level: 'lost', label: r.n ? `${r.n} cannot fight` : 'cannot fight', types: Object.fromEntries(mine(r.place)) };
+  }
+  // While attack moves are made a plane over enemy land or open sea "cannot land" where it is, and that is as it should
+  // be: it lands a phase later (warningsFor says the same of the question asked as a phase ends).
+  const landing = q.kind === 'place' || q.phase === 'noncombat' ? risks?.cannotLand ?? [] : [];
+  // (`waiting`: as the moves end the engine spares planes at sea beside a factory when a carrier was bought; they are lost as placing ends if none is put there)
+  const placing = q.kind === 'place', waits = new Set(placing ? [] : risks?.waiting ?? []);
+  const row = (name) => {
+    const list = mine(name, PLANES), n = count(list);
+    const some = !n || (!!board?.[name]?.sea && Object.values(board[name].units ?? {}).some((types) => (types.carrier ?? 0) > 0));
+    return { place: name, who: n ? `${some ? 'Some of ' : ''}${said(list)}` : 'Planes', n, ...(some && { some: true }) };
+  };
+  const rows = landing.filter((name) => !waits.has(name)).map(row), waiting = landing.filter((name) => waits.has(name)).map(row);
+  const deck = (r) => (r.some ? 'planes need a carrier' : `${r.n} need${r.n === 1 ? 's' : ''} a carrier`);
+  if (rows.length) {
+    const n = sum(rows);
+    out.cards.push(placing ? { kind: 'deck', level: 'lost', title: 'Waiting for a carrier', advice: 'Lost unless you place a new carrier there.', rows }
+      : { kind: 'plane', level: 'risk', title: 'Planes still to land', advice: 'A plane that has not landed when this phase ends is lost.', rows });
+    out.line = rows.some((r) => r.some) ? 'Planes will be lost if you end this now' : `${n} plane${n === 1 ? '' : 's'} will be lost if you end this now`;
+    for (const r of rows) out.marks[r.place] = { level: placing ? 'lost' : 'risk', label: placing ? deck(r) : r.some ? 'planes must land' : `${r.n} must land`, types: Object.fromEntries(mine(r.place, PLANES)) };
+  }
+  if (waiting.length) {
+    out.cards.push({ kind: 'deck', level: 'risk', title: 'Waiting for a carrier', advice: 'Safe as this phase ends. Lost at the end of your turn unless you place a new carrier there.', rows: waiting });
+    for (const r of waiting) out.marks[r.place] = { level: 'risk', label: deck(r), types: Object.fromEntries(mine(r.place, PLANES)) };
+  }
+  if (q.kind === 'move' && q.phase === 'noncombat') {
+    const { counts, places } = aboardOf(q, board);
+    if (places.length) out.notes.push(aboardWords(said(Object.entries(counts).sort((a, b) => rank(a[0]) - rank(b[0]))), total(counts), places.map(place)));
+  }
+  return out;
+}
+/**
+ * Of what stands to be lost now, what did not a moment ago, in words: each is said aloud once (the original's `fresh`).
+ * Planes still to land are the ordinary state of the moves without fighting, and are not news. `before` null: the page
+ * has only just opened, and shows its cards without saying anything.
+ */
+export function freshRisks(before, now, place = (t) => t) {
+  if (!before) return [];
+  const lost = (r) => r.cards.filter((c) => c.level === 'lost'), key = (c, row) => `${c.kind}:${row.place}`;
+  const had = new Set(lost(before).flatMap((c) => c.rows.map((row) => key(c, row))));
+  return lost(now).flatMap((c) => c.rows.filter((row) => !had.has(key(c, row))).map((row) => (c.kind === 'fight' ? `${row.who} in ${place(row.place)} cannot fight there.`
+    : `${row.who} in ${place(row.place)} ${row.n === 1 ? 'is' : 'are'} waiting for a carrier. ${c.advice}`)));
+}
+
 /**
  * What would be lost, or left undone, if the phase ended now: [{ kind, places, text }].
- * @param risks  the engine's `risks` ask: { cannotLand, cannotFight }; null when it could not be asked
+ * @param risks  the engine's `risks` ask: { cannotLand, waiting, cannotFight }; null when it could not be asked
  * @param board  the engine's board (for troops still aboard ships)
  */
 export function warningsFor(q, risks, board, place, pieceName) {
   const out = [];
-  const land = () => { if (risks?.cannotLand?.length) out.push({ kind: 'land', places: risks.cannotLand, text: `Planes in ${and(risks.cannotLand.map(place))} have nowhere to land as things stand, and would be lost.` }); };
+  const land = () => {
+    // (as the moves end the engine spares planes that wait at sea for a carrier that was bought: `waiting`)
+    const waits = q?.kind === 'move' ? risks?.waiting ?? [] : [], lost = (risks?.cannotLand ?? []).filter((name) => !waits.includes(name)), spared = (risks?.cannotLand ?? []).filter((name) => waits.includes(name));
+    if (lost.length) out.push({ kind: 'land', places: lost, text: `Planes in ${and(lost.map(place))} have nowhere to land as things stand, and would be lost.` });
+    if (spared.length) out.push({ kind: 'wait', places: spared, text: `Planes in ${and(spared.map(place))} wait for a new carrier: place one there this turn, or they are lost.` });
+  };
   if (q?.kind === 'move') {
     // While attack moves are made a plane over enemy land or open sea "cannot land" where it is, and that is as it
     // should be: it lands a phase later. So planes are warned of only as the moves without fighting end, as TripleA
@@ -1002,14 +1085,8 @@ export function warningsFor(q, risks, board, place, pieceName) {
     if (q.phase === 'noncombat') land();
     if (q.phase === 'combat' && risks?.cannotFight?.length) out.push({ kind: 'fight', places: risks.cannotFight, text: `Units in ${and(risks.cannotFight.map(place))} cannot fight there.` });
     if (q.phase === 'noncombat') {
-      const counts = {}, places = [];
-      for (const [name, t] of Object.entries(board ?? {})) {
-        const mine = (t.aboard ?? []).flatMap((s) => s.holds).filter((u) => u.owner === q.seat);
-        if (!mine.length) continue;
-        places.push(name);
-        for (const u of mine) counts[u.type] = (counts[u.type] ?? 0) + 1;
-      }
-      if (places.length) out.push({ kind: 'aboard', places, text: `${unitWords(counts, pieceName)} are still aboard ships in ${and(places.map(place))}. They stay aboard this turn.` });
+      const { counts, places } = aboardOf(q, board);
+      if (places.length) out.push({ kind: 'aboard', places, text: aboardWords(unitWords(counts, pieceName), total(counts), places.map(place)) });
     }
   } else if (q?.kind === 'place') {
     land();
