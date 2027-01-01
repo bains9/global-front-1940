@@ -453,6 +453,17 @@ export function turnOf(state, players) {
   return turn < 0 ? null : { round: state.step.round, turn, order: players, winner: state.over ? true : null };
 }
 /**
+ * The battles among `ids` that a turn which has just ended fought: those its players attacked in and that no earlier
+ * turn was given. They are marked in `given`. A battle fought later in the same place by another power is not this
+ * turn's; nor is one this power fights there a round later, once this turn has its own.
+ * @param starts  each battle's opening event by its id: { attacker, at }
+ */
+export function battlesOfTurn(ids, starts, players, given) {
+  const own = [...new Set(ids)].filter((id) => !given.has(id) && players.includes(starts.get(id)?.attacker));
+  for (const id of own) given.add(id);
+  return own;
+}
+/**
  * A bonus in plain words, from the rules file's own name for it: "objectiveAttachment_Germans_1_Trade_with_Russia" →
  * "Trade with Russia". The file's names begin with what kind of thing it is, the player and a number; the rest is the
  * name. A name of another shape is shown as it is.

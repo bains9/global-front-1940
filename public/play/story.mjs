@@ -120,6 +120,82 @@ export function scenesOf(moved, logSteps, lines, base, from) {
   return out;
 }
 
+const PLACED = /^\s*(\d+) (\w+) placed in (.+?)\s*$/;
+const uniq = (xs) => [...new Set(xs)];
+
+/**
+ * The turns that are over, from record index `from` on, each told as the original tells a computer's turn (js/follow.js):
+ * [{ round, player, players, at, end, sent, later, fights, took, dead, own, placed }].
+ *  - a turn is a run of steps of one power in one round; `key(player)` says which players are one power (Britain's two
+ *    players take their steps in among each other); `player` is the first of them, `players` all of them;
+ *  - `at`, `end`: where its record begins and where the next turn's does;
+ *  - `sent`: the moves of its attack steps, `later`: its other moves, each { from, to, via, units };
+ *  - `fights`: where a battle or a raid was fought; `took`: land that changed hands, [{ place, by, from }];
+ *  - `own`: units it lost, `dead`: units of others that were lost; `placed`: [{ place, kind, n }].
+ * A turn still being played is not told (nothing in the record says it is over, unless the game is: `over`), and
+ * neither is one that began before `from`: it is never told in part.
+ * @param moved  every move with its route, each with `at`, the index of its line in the whole record
+ * @param lines  lines of the record, the first of them numbered `base`
+ */
+export function turnsPlayed(moved, logSteps, lines, base, from, { key = (player) => player, over = false } = {}) {
+  const steps = logSteps ?? [], end = base + (lines?.length ?? 0), out = [];
+  let i = 0;
+  while (i < steps.length) {
+    const first = steps[i];
+    if (!first.player) { i++; continue; }
+    const who = key(first.player);
+    let j = i;
+    while (j < steps.length && steps[j].player && steps[j].round === first.round && key(steps[j].player) === who) j++;
+    const done = j < steps.length || over, stop = steps[j]?.at ?? end;
+    if (done && first.at >= from && first.at >= base) {
+      const t = { round: first.round, player: first.player, players: uniq(steps.slice(i, j).map((s) => s.player)), at: first.at, end: stop, sent: [], later: [], fights: [], took: [], dead: 0, own: 0, placed: [] };
+      for (let k = i; k < j; k++) {
+        const s = steps[k], till = steps[k + 1]?.at ?? end, into = kindOfStep(s.step) === 'combat' ? t.sent : t.later;
+        for (const m of moved ?? []) if (m.at >= s.at && m.at < till) into.push({ from: m.from, to: m.to, via: m.via ?? [], units: m.units ?? {} });
+        for (const line of lines.slice(Math.max(s.at - base, 0), Math.max(till - base, 0))) {
+          let m;
+          if ((m = line.match(/^Battle in (.+)$/) ?? line.match(/^Strategic bombing raid in (.+)$/))) { if (!t.fights.includes(m[1])) t.fights.push(m[1]); }
+          else if ((m = landTaken(line))) t.took.push({ place: m[2], by: m[1], from: m[3] });
+          else if (/ lost in /.test(line)) { for (const u of line.matchAll(LOST)) { if (key(u[3]) === who) t.own += Number(u[1]); else t.dead += Number(u[1]); } }
+          else if ((m = line.match(PLACED))) t.placed.push({ place: m[3], kind: unitKind(m[2]), n: Number(m[1]) });
+        }
+      }
+      out.push(t);
+    }
+    i = j;
+  }
+  return out;
+}
+
+/** "France, Egypt and 2 more places" */
+const some = (names) => { const more = names.length - 3;
+  if (more > 0) return `${names.slice(0, 3).join(', ')} and ${more} more place${more > 1 ? 's' : ''}`;
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0] ?? ''; };
+
+/**
+ * What a watcher is shown of a finished turn, as the original shows a computer's (js/follow.js `scenes`): first the attack
+ * as it sets out, then how it ended. [{ stage: 'attack' | 'after', fights, goals, look, moves, placed, text, ms }], in the
+ * engine's names: `fights` the places fought over, `goals` those and the land that changed hands, `look` the places to
+ * have in view, `moves` the moves to draw, `text` what it did in a line, `ms` how long it takes to read. A turn with no
+ * attack is one thing, and a turn in which nothing moved, fought or was placed is not shown at all.
+ * @param place  (territory) => what to call a place
+ */
+export function watchOf(t, { place }) {
+  const taken = uniq(t.took.map((x) => x.place)), goals = uniq([...t.fights, ...taken]), names = (places) => some(places.map(place));
+  const ends = (moves) => moves.flatMap((m) => [m.from, m.to]), n = t.placed.reduce((a, x) => a + x.n, 0), out = [];
+  if (goals.length) {
+    out.push({ stage: 'attack', fights: t.fights, goals, look: uniq([...goals, ...ends(t.sent.filter((m) => goals.includes(m.to)))]), moves: t.sent, placed: [],
+      text: `${t.fights.length ? 'attacks' : 'moves into'} ${names(t.fights.length ? t.fights : taken)}`, ms: 2600 + 500 * Math.min(5, goals.length) });
+  }
+  const gained = uniq(t.took.filter((x) => t.players.includes(x.by)).map((x) => x.place));
+  const told = [goals.length ? (gained.length ? `takes ${names(gained)}` : taken.length ? `gains ${names(taken)} for its side` : 'holds no new land') : 'attacks nothing',
+    t.dead && `destroys ${t.dead} unit${t.dead > 1 ? 's' : ''}`, t.own && `loses ${t.own}`, n && `places ${n} new unit${n > 1 ? 's' : ''}`].filter(Boolean);
+  const seen = uniq([...goals, ...t.placed.map((x) => x.place)]), look = seen.length ? seen : uniq(ends(t.later));
+  if (!look.length) return out;
+  out.push({ stage: 'after', fights: t.fights, goals, look, moves: t.later, placed: t.placed, text: told.join(', '), ms: 2400 + (goals.length ? 900 * Math.min(5, told.length) : 0) });
+  return out;
+}
+
 const list = (items) => (items.length < 2 ? items.join('') : `${items.slice(0, -1).join(', ')} and ${items.at(-1)}`);
 const WAR_ON = { Allies: 'the Allies', Russians: 'Russia', TrueNeutrals: 'the strict neutrals', Axis: 'the Axis', Japanese: 'Japan', Germans: 'Germany', Italians: 'Italy' };
 

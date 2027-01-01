@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { turnsOf, recapOf, scenesOf, words, kindOfStep, unitKind } from '../public/play/story.mjs';
+import { turnsOf, recapOf, scenesOf, words, kindOfStep, unitKind, turnsPlayed, watchOf } from '../public/play/story.mjs';
 
 const record = JSON.parse(readFileSync(new URL('./fixtures/triplea-record.json', import.meta.url), 'utf8'));
 const { log, logSteps, moved } = record;
@@ -243,4 +243,92 @@ test('a page told that the oldest battle events are gone takes what there is, an
 test('a page keeps as many battle events as the game does', () => {
   const many = Array.from({ length: 2000 }, (_, n) => ({ n, battle: 'b', what: 'dice' }));
   assert.equal(takeEvents({ events: [], next: 0 }, { events: many, eventsFrom: 0, eventsNext: 2000 }, 0).events.length, 2000);
+});
+
+// ---- the turns that are over, as a watcher is shown them (the original's js/follow.js: a computer's turn held on the map)
+const oneBritain = { key: (player) => (player === 'UK_Pacific' ? 'British' : player) };
+
+test('a finished turn is told from the record: what set out to attack, where it fought, what came of it, what was placed', () => {
+  const turns = turnsPlayed(record.moved, record.logSteps, record.log, 0, 0, oneBritain);
+  assert.deepEqual(turns.slice(0, 3).map((t) => `${t.round}:${t.player}:${t.at}-${t.end}`), ['1:Germans:26-131', '1:Russians:131-164', '1:Japanese:164-274']);
+  const japan = turns[2];
+  assert.deepEqual(japan.players, ['Japanese']);
+  assert.deepEqual(japan.sent, record.moved.filter((m) => m.at >= 165 && m.at < 193).map(({ from, to, via, units }) => ({ from, to, via, units })), 'the moves of its attack step');
+  assert.deepEqual(japan.sent[0], { from: 'Jehol', to: 'Anhwe', via: [], units: { infantry: 1 } });
+  assert.equal(japan.later.length, record.moved.filter((m) => m.at >= 236 && m.at < 269).length, 'the moves after the fighting');
+  assert.ok(japan.sent.length > 0 && japan.later.length > 0);
+  assert.deepEqual(japan.fights, ['Hunan', 'Yunnan']);
+  assert.deepEqual(japan.took, [{ place: 'Anhwe', by: 'Japanese', from: 'Chinese' }, { place: 'Chahar', by: 'Japanese', from: 'Chinese' }, { place: 'Yunnan', by: 'Japanese', from: 'Chinese' }]);
+  assert.deepEqual([japan.own, japan.dead], [8, 6], 'units it lost, and units of others it destroyed');
+  assert.deepEqual(japan.placed, [{ place: '6 Sea Zone', kind: 'transport', n: 2 }, { place: 'Japan', kind: 'armour', n: 1 }, { place: 'Japan', kind: 'infantry', n: 1 }]);
+  // a power that attacked nothing
+  const russia = turns[1];
+  assert.deepEqual([russia.sent.length, russia.fights, russia.took, russia.dead, russia.own], [0, [], [], 0, 0]);
+  assert.equal(russia.placed.reduce((n, x) => n + x.n, 0) > 0, true);
+});
+
+test('Britain\'s two players, whose steps are told in among each other, are one turn', () => {
+  const turns = turnsPlayed(record.moved, record.logSteps, record.log, 0, 0, oneBritain);
+  const uk = turns.find((t) => t.round === 1 && t.player === 'British');
+  assert.deepEqual([uk.at, uk.end, uk.players], [337, 421, ['British', 'UK_Pacific']]);
+  assert.deepEqual(uk.fights, ['96 Sea Zone', 'Holland Belgium']);
+  assert.deepEqual(uk.took.map((t) => `${t.by}:${t.place}`), ['British:Holland Belgium', 'UK_Pacific:Sumatra', 'British:Suriname', 'British:Eastern Persia', 'British:Eire']);
+  assert.deepEqual([uk.own, uk.dead], [2, 3]);
+  assert.equal(uk.placed.length, 6);
+  assert.equal(turns.filter((t) => t.round === 1 && (t.player === 'UK_Pacific')).length, 0, 'no turn of its own for the Pacific half');
+  // told apart, they are two players as the engine has them (and the first one's turn ends where the other's step comes in)
+  assert.ok(turnsPlayed(record.moved, record.logSteps, record.log, 0, 0).some((t) => t.player === 'UK_Pacific'));
+});
+
+test('only turns that are over are told, and only from where the watcher stands', () => {
+  const all = turnsPlayed(record.moved, record.logSteps, record.log, 0, 0, oneBritain);
+  // the record ends in the Pirates' turn of round 2: nothing says yet that it is over
+  assert.deepEqual([all.at(-1).round, all.at(-1).player], [2, 'French']);
+  assert.deepEqual([turnsPlayed(record.moved, record.logSteps, record.log, 0, 0, { ...oneBritain, over: true }).at(-1).player], ['Pirates'], 'a game that has ended has no turn still being played');
+  // a turn that began before the watcher came is not told in part
+  assert.deepEqual(turnsPlayed(record.moved, record.logSteps, record.log, 0, 165, oneBritain)[0].player, 'Americans', 'Japan\'s began at 164');
+  assert.deepEqual(turnsPlayed(record.moved, record.logSteps, record.log, 0, 164, oneBritain)[0].player, 'Japanese');
+  assert.deepEqual(turnsPlayed(record.moved, record.logSteps, record.log, 0, record.log.length, oneBritain), []);
+  // with only the later part of the record in hand
+  const part = turnsPlayed(record.moved, record.logSteps, record.log.slice(274), 274, 274, oneBritain);
+  assert.deepEqual([part[0].player, part[0].at, part[0].end], ['Americans', 274, 299]);
+  assert.deepEqual(turnsPlayed([], [], [], 0, 0), []);
+});
+
+test('a watcher is shown two things of a turn: the attack as it sets out, then how it ended', () => {
+  const turns = turnsPlayed(record.moved, record.logSteps, record.log, 0, 0, oneBritain);
+  const place = (name) => name;
+  const [attack, after] = watchOf(turns[2], { place });
+  assert.equal(attack.stage, 'attack');
+  assert.equal(attack.text, 'attacks Hunan and Yunnan');
+  assert.deepEqual(attack.fights, ['Hunan', 'Yunnan']);
+  assert.deepEqual(attack.goals, ['Hunan', 'Yunnan', 'Anhwe', 'Chahar']);
+  // in view: where it fights and what it takes, and where those units set out from
+  for (const name of ['Hunan', 'Yunnan', 'Anhwe', 'Chahar', 'Jehol', 'Kiangsi', 'Kwangsi', 'Kiangsu']) assert.ok(attack.look.includes(name), name);
+  assert.deepEqual(attack.moves, turns[2].sent);
+  assert.equal(attack.ms, 2600 + 500 * 4);
+  assert.equal(after.stage, 'after');
+  assert.equal(after.text, 'takes Anhwe, Chahar and Yunnan, destroys 6 units, loses 8, places 4 new units');
+  assert.deepEqual(after.moves, turns[2].later);
+  assert.deepEqual(after.placed, turns[2].placed);
+  for (const name of ['Hunan', 'Yunnan', 'Anhwe', 'Chahar', '6 Sea Zone', 'Japan']) assert.ok(after.look.includes(name), name);
+  assert.equal(after.ms, 2400 + 900 * 4);
+  // a turn with no attack is one thing: what it moved and placed
+  const quiet = watchOf(turns[1], { place });
+  assert.deepEqual(quiet.map((s) => s.stage), ['after']);
+  assert.match(quiet[0].text, /^attacks nothing, places \d+ new units$/);
+  assert.equal(quiet[0].ms, 2400);
+  assert.ok(quiet[0].look.length > 0);
+  // land taken for an ally, and a single unit
+  const freed = watchOf({ ...turns[1], sent: [{ from: 'A', to: 'B', via: [], units: { infantry: 1 } }], fights: ['B'], took: [{ place: 'B', by: 'French', from: 'Germans' }], dead: 1, own: 0, placed: [{ place: 'C', kind: 'infantry', n: 1 }] }, { place });
+  assert.equal(freed[0].text, 'attacks B');
+  assert.equal(freed[1].text, 'gains B for its side, destroys 1 unit, places 1 new unit');
+  // many places are not all named
+  const wide = watchOf({ ...turns[1], fights: ['A', 'B', 'C', 'D', 'E'], took: [], sent: [], dead: 0, own: 3, placed: [] }, { place });
+  assert.equal(wide[0].text, 'attacks A, B, C and 2 more places');
+  assert.equal(wide[1].text, 'holds no new land, loses 3');
+  // land walked into without a fight
+  assert.equal(watchOf({ ...turns[1], fights: [], took: [{ place: 'B', by: 'Russians', from: 'Germans' }], sent: [], placed: [] }, { place })[0].text, 'moves into B');
+  // a turn in which nothing moved, fought or was placed is not shown at all
+  assert.deepEqual(watchOf({ ...turns[1], sent: [], later: [], fights: [], took: [], dead: 0, own: 0, placed: [] }, { place }), []);
 });

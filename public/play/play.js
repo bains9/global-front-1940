@@ -16,8 +16,8 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords } from './logic.mjs';
-import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents } from './story.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn } from './logic.mjs';
+import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
 import { createPlan } from './plan.js';
@@ -26,6 +26,7 @@ import { typeWord } from '/js/drag.js';
 import { battlesOfScenes } from './battle.mjs';
 import { me as browser } from '/js/net.js';
 import { turnNews, sound, chime } from '/js/alert.js';
+import { follow, split } from '/js/follow.js';
 
 const RULES_NAME = 'World War II G40 Balanced (TripleA)';
 const TOUCHY = matchMedia('(hover: none)').matches; // a finger, not a mouse: things are tapped, not dragged from the panel
@@ -63,7 +64,7 @@ const names = await (await fetch(new URL('./names.json', import.meta.url))).json
 await loadPieces().catch(() => {});
 // only the main mouse button (or a tap) acts: any other button on the map does nothing here
 let live = false; // the page has taken in its game: until then a click or a drag on the map does nothing
-const board = new Board(document.getElementById('host'), { onClick: (zone, event, piece) => { if (live && !event?.button) { looked = zone; clickZone(zone, piece, !!event?.shiftKey); render(); } }, onHover() {}, onGrab: (zone, piece, touch) => (live ? grab(zone, piece, touch) : null) });
+const board = new Board(document.getElementById('host'), { onClick: (zone, event, piece) => { if (live && !watching.showing && !event?.button) { looked = zone; clickZone(zone, piece, !!event?.shiftKey); render(); } }, onHover() {}, onGrab: (zone, piece, touch) => (live && !watching.showing ? grab(zone, piece, touch) : null) });
 Object.assign(board, { stackFoot: {}, labelLift: {}, roadText: 'Burma Road' }); // what the board's first layout reads before a game is drawn
 const blank = newGame({ rules: 'standard', setup: [] }), R = getRules(blank);
 board.render(blank);
@@ -278,7 +279,8 @@ function show(got, asked, askedEvents) {
     fresh = got.state.eventsNext !== undefined && (!primed || fights.next !== before) ? { from: before, first: !primed || fights.next < before } : null;
   }
   take(got.state);
-  if (fresh) { primed = true; fight.news(fights.events.filter((e) => e.n >= fresh.from), fresh.first); }
+  if (fresh) { primed = true; fightNews(fights.events.filter((e) => e.n >= fresh.from), fresh.first); }
+  try { watchNews(); } catch (e) { console.error(e); }
 }
 
 // The top bar (the original's, js/game.js renderTop): the nine powers in the order they play, the one whose turn it
@@ -744,14 +746,14 @@ async function endPhase(q, question, yes, saying) {
 }
 
 // ---- the card, and the playback
+/** How the card names things. Britain is two players in the engine: the card says which half. */
+const cardWords = { name: (player) => (player === 'UK_Pacific' ? 'United Kingdom, the Pacific half' : powerName(player)), place: placeName, unit: (kind, n) => `${n} ${pieceName(kind)}` };
 /** The card for what has happened since this person last looked, when a question opens for them. */
 function openCard() {
   if (seenAt >= rec.lines.length) { card = null; return; }
   // from where this person last looked: what others did, and what was done with their own seats while they were away
   const recap = recapOf(rec.lines.slice(seenAt), rec.steps, seenAt, myPlayers(), { fromSeen: seenAt > 0 });
-  // Britain is two players in the engine: the card says which half
-  const name = (player) => (player === 'UK_Pacific' ? 'United Kingdom, the Pacific half' : powerName(player));
-  card = recap.empty ? null : { from: recap.since, opening: recap.opening, powers: words(recap, { name, place: placeName, unit: (kind, n) => `${n} ${pieceName(kind)}` }) };
+  card = recap.empty ? null : { from: recap.since, opening: recap.opening, powers: words(recap, cardWords) };
   if (card) lastCard = card; else markSeen();
 }
 /** A scene of the record, as what the board draws: moves as arrows, and the places fought over. */
@@ -778,16 +780,191 @@ function showScene() {
 function nextScene() { if (!play) return; if (play.i + 1 >= play.scenes.length) { stopPlay(); render(); } else { play.i++; showScene(); } }
 function stopPlay() { if (play) clearTimeout(play.timer); play = null; }
 
+// ---- the computers' turns, shown as they happen (the original's js/follow.js, and game.js nextShow): a computer plays
+// a whole turn in a moment, so the page holds each on the map for a while: first the attack as it sets out, on the
+// map as it was, then how it ended. The game itself does not wait.
+const caption = h('section.follow', { hidden: true, 'aria-live': 'polite' });
+document.getElementById('host').append(caption);
+/**
+ * `to`: how far into the record the turns have been taken up; `since`: from where this page has watched without a
+ * gap; `snaps`: the board at each look, [{ at: the record's length then, game }]; `queue`: what is still to show;
+ * `showing`: what is on the map; `view`: where the player was looking before; `skipping`: "Skip all" holds until a
+ * person is to play; `fights`: battle events of computers' turns, kept back until their turn is on the map; `given`:
+ * the battles among them that a turn has been given (each turn shows its own, and no one else's).
+ */
+const watching = { key: null, to: 0, since: 0, snaps: [], queue: [], fights: [], given: new Set(), showing: null, held: false, clock: null, view: null, skipping: false, skipped: false, toCome: null };
+const isBot = (player) => !!player && holder(player).kind !== 'person';
+const botPlaying = () => !!(running && raw && !raw.over && !raw.failed && isBot(raw.step?.player));
+/** Where each battle the page knows of was fought and who attacked: its opening event, by the battle's id. */
+const battleStarts = () => new Map(fights.events.filter((e) => e.what === 'start').map((e) => [e.battle, e]));
+/**
+ * Battle events newly taken in. A battle fought in a computer's turn waits for that turn to come up on the map: first
+ * the attack as it sets out, then the dice, then how it ended. One fought in a person's turn, this person's own among
+ * them, is thrown as it is fought, as before.
+ */
+function fightNews(events, first) {
+  if (first || !follow.on || watching.skipping) { fight.news(events, first); return; }
+  const starts = battleStarts(), now = events.filter((e) => !isBot(starts.get(e.battle)?.attacker));
+  watching.fights.push(...events.filter((e) => !now.includes(e)));
+  if (now.length || !watching.fights.length) fight.news(now, false);
+}
+/** The kept-back events of the battles that `which` picks are handed to the battle screen. True where a battle came on screen. */
+function releaseFights(which = () => true) {
+  const starts = battleStarts(), out = watching.fights.filter((e) => which(e.battle, starts.get(e.battle) ?? {}));
+  if (!out.length) return false;
+  watching.fights = watching.fights.filter((e) => !out.includes(e));
+  for (const e of out) watching.given.delete(e.battle);
+  fight.news(out, false);
+  return !!fight.on;
+}
+/** After a look: the board is kept, and the computers' turns that have ended since are lined up to be shown. */
+function watchNews() {
+  if (!running || !raw || waking) return;
+  const at = rec.lines.length;
+  if (at < (raw.logNext ?? 0)) return; // this page's copy of the record is behind: the next look brings the rest
+  if (watching.key !== rec.key) { // another record (another game, or a phase begun again): nothing of the past is played
+    endWatch(true);
+    Object.assign(watching, { key: rec.key, to: at, since: at, snaps: [], queue: [], fights: [], given: new Set(), skipping: false });
+  }
+  if (watching.snaps.at(-1)?.at === at) watching.snaps.at(-1).game = game;
+  else { watching.snaps.push({ at, game }); if (watching.snaps.length > 24) watching.snaps.shift(); }
+  const skip = watching.skipping || !follow.on;
+  const zones = (places) => [...new Set(places.map((name) => ourZone(name, names)).filter(Boolean))];
+  for (const t of turnsPlayed(rec.moved, rec.steps, rec.lines, 0, watching.to, { key: (player) => powerOf(player) ?? player, over: !!raw.over })) {
+    watching.to = t.end;
+    if (skip) { watching.since = t.end; continue; }
+    if (!isBot(t.player)) continue;
+    const before = watching.snaps.findLast((x) => x.at <= t.at) ?? watching.snaps[0], after = watching.snaps.find((x) => x.at >= t.end) ?? watching.snaps.at(-1);
+    // its battles: the ones kept back that its own players attacked in (their events came no later than its record)
+    const battles = battlesOfTurn(watching.fights.map((e) => e.battle), battleStarts(), t.players, watching.given);
+    const turn = { p: powerOf(t.player), r: t.round, player: t.player, players: t.players, battles, at: t.at, end: t.end, took: zones(t.took.map((x) => x.place)).map((zone) => ({ zone })) };
+    for (const x of watchOf(t, { place: placeName })) {
+      watching.queue.push({ stage: x.stage, turn, fights: zones(x.fights), look: zones(x.look), text: x.text, ms: x.ms, moves: x.moves, placed: x.placed, game: (x.stage === 'attack' ? before : after).game });
+    }
+  }
+  if (!botPlaying()) watching.skipping = false;
+  if (!watching.showing && watching.queue.length) { stopPlay(); watching.view ??= { ...board.cam }; watching.held = still; nextShow(); }
+  else if (!watching.showing && !botPlaying()) { // nothing is on the map and none is to come: no battle is kept back, and the map is where the player left it
+    releaseFights();
+    if (watching.view) { backToView(); render(); }
+  } else countShows();
+}
+/** On to the next thing to show; with nothing left, back to the game as it is, where the player was looking. */
+function nextShow() {
+  clearTimeout(watching.clock);
+  let next = watching.queue.shift();
+  // fights that do not fit in one view of the map are shown an area at a time
+  if (next && !next.part && board.g) {
+    watching.queue.unshift(...split(next, (id) => board.g.zones[id]?.anchor ?? [0, 0], ...board.room(160), board.W).map((x) => ({ ...x, part: true })));
+    next = watching.queue.shift();
+  }
+  watching.showing = next ?? null;
+  if (!next) { endWatch(); return; }
+  render();
+  board.tip?.classList.add('hidden');
+  if (next.stage === 'after') releaseFights((id) => next.turn.battles.includes(id)); // a battle of this turn that was not on the map with its attack
+  runClock();
+  board.top = caption.offsetHeight + 12;
+  board.show(next.look, Math.max(board.minK() * 2.6, 0.9), board.top);
+}
+/** Past everything up to the next person's turn, also what the computers have yet to play. */
+function skipShows() { watching.queue = []; watching.skipping = botPlaying(); watching.skipped = true; watching.since = rec.lines.length; releaseFights(); nextShow(); }
+/** The clock ran out, or "Next": after the attack as it sets out come its battles, dice and all, and then how it ended. */
+function advance() {
+  const x = watching.showing;
+  if (x?.stage === 'attack' && !x.thrown) {
+    x.thrown = true;
+    if (releaseFights((id, b) => x.turn.battles.includes(id) && x.fights.includes(ourZone(b.at, names)))) { arm(); return; }
+  }
+  nextShow();
+}
+function backToView() {
+  board.top = 0;
+  if (watching.view) { Object.assign(board.cam, watching.view); board.applyCam(); }
+  watching.view = null;
+}
+/** `quiet`: the game itself changed under the show; nothing is drawn here. */
+function endWatch(quiet = false) {
+  clearTimeout(watching.clock);
+  watching.showing = null; watching.held = false;
+  renderCaption();
+  if (quiet) { watching.view = null; watching.skipped = false; watching.fights = []; board.top = 0; return; }
+  if (botPlaying() && !watching.skipping) { board.top = 0; render(); return; } // the player is ahead of the computers: stay, the next turn is on its way
+  backToView();
+  // whoever watched it all need not be told it again: the card opens only for what was not on the map
+  if (!watching.skipped && card && watching.since <= card.from
+    && !turnsPlayed(rec.moved, rec.steps, rec.lines, 0, card.from, { key: (player) => powerOf(player) ?? player, over: !!raw?.over }).some((t) => !isBot(t.player) && !t.players.some((player) => holder(player).mine))) { card = null; markSeen(); }
+  watching.skipped = false;
+  releaseFights();
+  render();
+}
+/** Each stays for as long as it takes to read. The clock waits while the page is out of sight, the player holds it, or a battle is on screen: that is watched first. */
+function arm() {
+  clearTimeout(watching.clock);
+  const x = watching.showing;
+  if (!x || watching.held || document.hidden) return;
+  if (fight.on) { x.waited = true; watching.clock = setTimeout(arm, 400); return; }
+  watching.clock = setTimeout(advance, x.waited ? 800 : x.ms);
+}
+function runClock() { arm(); renderCaption(); }
+function renderCaption() {
+  const x = watching.showing;
+  clear(caption);
+  caption.hidden = !x;
+  document.querySelector('.room')?.classList.toggle('showing', !!x);
+  if (!x) return;
+  caption.classList.toggle('held', watching.held);
+  caption.append(emblem(x.turn.p), h('div', h('b', powerName(x.turn.player)), h('p', x.text)),
+    h('div.acts',
+      h('button.btn.primary', { type: 'button', on: { click: advance } }, 'Next'),
+      h('button.btn', { type: 'button', on: { click: () => { watching.held = !watching.held; runClock(); } } }, watching.held ? 'Resume' : 'Pause'),
+      h('button.btn', { type: 'button', title: 'Skip (Esc)', on: { click: skipShows } }, 'Skip all'),
+      watching.toCome = h('span.dim')),
+    h('span.clock', { style: `animation-duration:${x.ms}ms` }));
+  countShows();
+}
+/** How many turns are still to be shown after this one; more may arrive while it is on. */
+function countShows() {
+  if (!watching.showing || !watching.toCome) return;
+  const n = new Set(watching.queue.map((x) => x.turn)).size - (watching.queue.some((x) => x.turn === watching.showing.turn) ? 1 : 0);
+  watching.toCome.textContent = n > 0 ? `${plural(n, 'more turn')} to show` : '';
+}
+/** The panel beside it: what came of the turn, in full. */
+function watchPanel() {
+  const x = watching.showing, t = x.turn;
+  const told = x.stage === 'after' ? words(recapOf(rec.lines.slice(t.at, t.end), rec.steps, t.at, []), cardWords) : [];
+  return [
+    h('div.play-head', h('h2', powerName(t.player)), h('p.turn', `The computer's turn in round ${t.r}: ${x.stage === 'attack' ? 'its attacks' : 'how it ended'}.`)),
+    x.stage === 'attack' ? h('p', `${x.text.charAt(0).toUpperCase()}${x.text.slice(1)}.`) : null,
+    told.length ? h('section.play-card', { 'aria-label': 'What came of the turn' }, told.map((p) => h('div.play-card-power', h('h4', p.title), h('ul', p.lines.map((line) => h('li', line)))))) : null,
+    x.stage === 'after' && !told.length ? h('p.play-small', 'It attacked nothing.') : null,
+    h('p.play-small', 'The game does not wait for this: when it is your turn you can skip it all (Esc).'),
+    followSwitch()].filter(Boolean);
+}
+/** Whether the computers' turns are shown: kept on this device (the original's own switch, and the same one). */
+function followSwitch() {
+  if (!running || !raw) return null;
+  return h('label.check.play-small', h('input', { type: 'checkbox', checked: follow.on, on: { change: (e) => { follow.on = e.target.checked; if (!follow.on) { watching.queue = []; releaseFights(); if (watching.showing) nextShow(); } watching.since = rec.lines.length; } } }), 'Show the computers\' turns on the map');
+}
+document.addEventListener('visibilitychange', () => { if (watching.showing) runClock(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && watching.showing && !document.querySelector('dialog[open]')) { e.preventDefault(); skipShows(); } });
+
 // ---- the screen
 function render() {
   drawn = seen();
-  drawGame(game);
+  const watched = watching.showing;
+  drawGame(watched ? watched.game : game);
   who.textContent = me ? `You are ${me}` : '';
   const q = raw?.question, mine = mineNow();
   let hl = { selected: null, reach: new Set(), foes: new Set() };
-  const others = running && raw && !raw.over && !mine ? scenesOf(rec.moved, rec.steps, rec.lines, 0, rec.steps.findLast((s) => s.player === raw.step?.player && s.round === raw.step?.round && /Move$/.test(s.step))?.at ?? rec.lines.length).at(-1) : null;
-  const scene = play ? play.scenes[play.i] : others;
-  if (scene) { const drawnScene = drawScene(scene); hl = { selected: null, reach: new Set(), foes: new Set(), moves: drawnScene.moves, fights: drawnScene.fights, battles: drawnScene.fights }; }
+  // another's moves are drawn as they are made; a computer's whole turn is shown once it is over instead, where that is switched on
+  const others = running && raw && !raw.over && !mine && !watched && !(follow.on && isBot(raw.step?.player)) ? scenesOf(rec.moved, rec.steps, rec.lines, 0, rec.steps.findLast((s) => s.player === raw.step?.player && s.round === raw.step?.round && /Move$/.test(s.step))?.at ?? rec.lines.length).at(-1) : null;
+  const scene = watched ? null : play ? play.scenes[play.i] : others;
+  if (watched) {
+    const fought = new Set(watched.fights);
+    hl = { selected: null, reach: new Set(), foes: new Set(), fights: fought, battles: fought,
+      moves: arrowsOf(watched.moves, { owner: watched.turn.p, phase: watched.stage === 'attack' ? 'combat' : 'noncombat', zone: (name) => ourZone(name, names), unit: (type) => UNIT[type] ?? null }) };
+  } else if (scene) { const drawnScene = drawScene(scene); hl = { selected: null, reach: new Set(), foes: new Set(), moves: drawnScene.moves, fights: drawnScene.fights, battles: drawnScene.fights }; }
   else if (mine && q.kind === 'move' && sel) {
     hl.selected = sel.zone;
     // nothing is an attack in the non-combat phase (a plane may stop over a sea the enemy holds; it does not fight there)
@@ -800,18 +977,20 @@ function render() {
   else if (mine && ['losses', 'retreat', 'confirm', 'pickPlace', 'pickUnits'].includes(q.kind)) hl.selected = ourZone(q.site ?? q.at, names);
   else if (mine && q.kind === 'battle') { hl.foes = new Set((q.battles ?? []).map((b) => ourZone(b.at, names)).filter(Boolean)); hl.battles = hl.foes; hl.selected = plan.at ? ourZone(plan.at, names) : null; }
   for (const id of warned) hl.foes.add(id);
-  if (!scene) hl.planned = new Set([...plannedNow(), ...raidsNow()].map((name) => ourZone(name, names)).filter(Boolean)); // the battles, and the raids, the attack moves so far plan
+  if (!scene && !watched) hl.planned = new Set([...plannedNow(), ...raidsNow()].map((name) => ourZone(name, names)).filter(Boolean)); // the battles, and the raids, the attack moves so far plan
   // one's own moves of this phase stay drawn on the map as they are made, as the original draws them: the attacks in the attack colour
-  if (!scene && mine && q.kind === 'move') hl.moves = arrowsOf(q.made, { owner: powerOf(q.seat), phase: q.phase, zone: (name) => ourZone(name, names), unit: (type) => UNIT[type] ?? null });
+  if (!scene && !watched && mine && q.kind === 'move') hl.moves = arrowsOf(q.made, { owner: powerOf(q.seat), phase: q.phase, zone: (name) => ourZone(name, names), unit: (type) => UNIT[type] ?? null });
   // the mover's own pieces on the map, and which of them are picked: outlined, and counted "3/4", as in the original
-  board.setPick(!scene && mine && q.kind === 'move' ? { owner: powerOf(q.seat), zone: sel?.zone ?? null, counts: sel ? pickedOurs(linesOf(raw.board, sel.name, q.seat), sel.counts) : {} } : {});
+  board.setPick(!scene && !watched && mine && q.kind === 'move' ? { owner: powerOf(q.seat), zone: sel?.zone ?? null, counts: sel ? pickedOurs(linesOf(raw.board, sel.name, q.seat), sel.counts) : {} } : {});
   board.setHighlights(hl);
   // what has been placed this turn is marked on the map: "+N new" under the stack, as in the original
-  board.setRisk(!scene && mine && q.kind === 'place' ? placedMarks(q.made, { zone: (name) => ourZone(name, names), unit: (type) => UNIT[type] ?? null, name: pieceName, owner: powerOf(q.seat) }) : {});
+  // (of a computer's turn being shown: what it placed)
+  const newUnits = watched ? { made: watched.placed.map((x) => ({ at: x.place, units: { [x.kind]: x.n } })), owner: watched.turn.p } : !scene && mine && q.kind === 'place' ? { made: q.made, owner: powerOf(q.seat) } : null;
+  board.setRisk(newUnits ? placedMarks(newUnits.made, { zone: (name) => ourZone(name, names), unit: (type) => UNIT[type] ?? null, name: pieceName, owner: newUnits.owner }) : {});
 
   // Built first, then put on the page: a part that throws leaves the old panel standing and says so, never a blank one.
   let parts;
-  try { parts = [head(), note(), playBar(), cardBox(), ...body(), placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), chimeSwitch(), odd()].filter(Boolean); }
+  try { parts = watched ? watchPanel() : [head(), note(), playBar(), cardBox(), ...body(), placeBox(), inRoom ? roomSeatsBox() : seatsBox(), money(), chimeSwitch(), followSwitch(), odd()].filter(Boolean); }
   catch (e) { console.error(e); parts = [h('div.note.bad', { role: 'alert' }, 'This panel could not be drawn. The game is unharmed; it is tried again at the next look.')]; drawn = null; }
   // The whole panel is made anew, so what had the focus is found again: the same kind of control with the same words.
   const mark = (el) => `${el.tagName}|${el.id || el.getAttribute('aria-label') || el.textContent.slice(0, 60)}`;

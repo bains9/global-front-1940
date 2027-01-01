@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords } from '../public/play/logic.mjs';
+import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1247,4 +1247,20 @@ test('the panel\'s scroll is left where the player put it when the panel is redr
   const css = await readFile(new URL('../public/play/play.css', import.meta.url), 'utf8');
   const rule = /\.play-main\s*\{[^}]*\}/.exec(css)?.[0] ?? '';
   assert.match(rule, /overflow-anchor:\s*none/, 'no scroll anchoring in the panel');
+});
+
+// ---- a computer's turn shown on the map is followed by its own battles, and no one else's (seen on the test copy, 31 Dec:
+// the Soviet turn's show opened Japan's later attack on the same place)
+test('the battles of a turn that has ended are the ones its own players attacked in, each given to one turn only', () => {
+  const starts = new Map([['a', { attacker: 'Russians', at: 'Novosibirsk' }], ['b', { attacker: 'Japanese', at: 'Novosibirsk' }], ['c', { attacker: 'Russians', at: 'Vologda' }], ['d', { attacker: 'UK_Pacific', at: 'Malaya' }]]);
+  const given = new Set();
+  assert.deepEqual(battlesOfTurn(['a', 'b', 'c', 'd'], starts, ['Russians'], given), ['a', 'c'], 'not Japan\'s, though it is fought in the same place');
+  assert.deepEqual([...given], ['a', 'c'], 'and they are marked as given');
+  assert.deepEqual(battlesOfTurn(['a', 'b', 'c', 'd'], starts, ['Japanese'], given), ['b']);
+  assert.deepEqual(battlesOfTurn(['a', 'b', 'c', 'd'], starts, ['British', 'UK_Pacific'], given), ['d'], 'Britain\'s two players are one turn');
+  // the same power attacks again a round later: what was given to its earlier turn is not given twice
+  starts.set('e', { attacker: 'Russians', at: 'Novosibirsk' });
+  assert.deepEqual(battlesOfTurn(['a', 'c', 'e'], starts, ['Russians'], given), ['e']);
+  assert.deepEqual(battlesOfTurn(['x'], starts, ['Russians'], given), [], 'a battle the page knows no opening of is nobody\'s');
+  assert.deepEqual(battlesOfTurn([], starts, ['Russians'], given), []);
 });

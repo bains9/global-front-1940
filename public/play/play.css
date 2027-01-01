@@ -128,3 +128,6 @@ details.play-income > .section { gap: 4px; }
 @media (max-width: 1600px) { .play-top:has(.top-right) #who { display: none; } }
 @media (max-width: 1430px) { .play-top .phasebar:not(.final) span:not(.on) { display: none; } }
 @media (max-width: 1180px) { .play-top:has(.top-right) > b { display: none; } }
+/* A computer's turn is on the map (play.js, the computers' turns shown as they happen; the caption is the original's
+   .follow, in app.css): "Your turn" is said under the caption, not over its buttons. */
+.room.showing ~ .turn-banner { top: 190px; }
