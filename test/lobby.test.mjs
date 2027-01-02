@@ -153,6 +153,32 @@ test('the lobby of a TripleA game lists its computers, says what it plays, and h
   assert.match(pick.text, /Normal/);
 });
 
+test('the lobby of a game on our Standard names it, and lets the host switch its two options, and nobody else', async () => {
+  const { app, room, screen, sent, rulesets } = lobby({ engine: 'triplea', file: 'standard' });
+  assert.match(app.text, /Standard 1940 on TripleA's engine \(trial\) · 0 of 9/);
+  assert.equal(rulesets(), undefined, 'the other rulesets are not on this engine yet');
+  const boxes = () => app.all.filter((e) => e.tag === 'input' && e.attrs.type === 'checkbox');
+  assert.equal(boxes().length, 2);
+  assert.match(app.text, /National objectives/);
+  assert.match(app.text, /Fighters scramble from air bases/);
+  await boxes()[1].on.change({ target: { checked: false } });
+  assert.deepEqual(sent.at(-1), { t: 'settings', options: { scramble: false } });
+  room.room = { ...room.room, options: { scramble: false } };
+  screen.update();
+  assert.match(app.text, /House rules: no scrambling\./);
+  room.room = { ...room.room, isHost: false };
+  screen.update();
+  assert.equal(boxes().length, 0);
+  assert.match(app.text, /nine powers, bonus objectives/);
+});
+
+test('a game made before, on TripleA\'s Balanced file, still says so and has no options', () => {
+  const { app } = lobby({ engine: 'triplea', file: 'balanced', options: { scramble: false } });
+  assert.match(app.text, /Balanced/);
+  assert.equal(app.all.filter((e) => e.tag === 'input' && e.attrs.type === 'checkbox').length, 0);
+  assert.doesNotMatch(app.text, /House rules/);
+});
+
 test('"Start the war" can be clicked once: a TripleA game takes a few seconds to start', async () => {
   const { room, screen, sent, button } = lobby();
   let finish;

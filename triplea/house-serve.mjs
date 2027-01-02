@@ -1,7 +1,7 @@
 // Starts the engine house (triplea/house.mjs) on this computer.
 //   JAVA_HOME      Java 25
 //   TRIPLEA_HOME   the TripleA copy, with the engine built (./gradlew :web-host:installDist);
-//                  or TRIPLEA_INSTALL (the engine's folder) and TRIPLEA_XML (the rules file)
+//                  or TRIPLEA_INSTALL (the engine's folder), TRIPLEA_XML (TripleA's rules file) and TRIPLEA_STANDARD (ours)
 //   HOUSE_KEY      what the game server must send with every call: any 16 letters or more, the same as its ENGINE_KEY
 //   HOUSE_PORT     8798 unless set;  HOUSE_WORK  a folder for the programs' own files
 //   HOUSE_MOST     how many games may run at once (3);  HOUSE_IDLE_MIN  minutes before an unused program is put away (10)
@@ -27,5 +27,5 @@ const house = createHouse({
   log: (...a) => console.log(stamp(), ...a),
 });
 console.log(`The engine house is at ${await house.start()}`);
-console.log(`The rules file (the game server's ENGINE_XML): ${home.xml}`);
+console.log(`The rules files (the game server's ENGINE_XML and ENGINE_STANDARD): ${home.xml} and ${home.standard ?? 'none'}`);
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => { await house.stop(); process.exit(0); });

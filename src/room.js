@@ -7,7 +7,7 @@ import { hasRuleset, cleanOptions } from '../public/engine/rules.js';
 import { ORDER, POWERS } from '../public/engine/powers.js';
 import { botPhase, BOT_LEVELS } from '../public/engine/bot.js';
 import { mailSet } from './mail.js';
-import { War, T_LEVELS, canWar } from './war.js';
+import { War, T_LEVELS, canWar, fileFor, fileOf } from './war.js';
 
 const UNDOABLE = new Set(['move', 'seaFight', 'takeBack', 'place', 'buy', 'repair']);
 // The end of a phase can be taken back too, so that a phase clicked away by accident isn't lost: until a die is rolled, the
@@ -96,8 +96,8 @@ export class GameRoom extends DurableObject {
         id: body.id, name: String(body.name || 'New war').slice(0, 60), created: Date.now(),
         host: token, rules: hasRuleset(body.rules) ? body.rules : 'standard', options: cleanOptions(body.options), seats: {}, started: false,
       };
-      // Only where this server has been told of an engine. Such a game plays TripleA's own rules file, whatever was asked for.
-      if (body.engine === 'triplea' && canWar(this.env, body.id, this.ctx)) Object.assign(this.meta, { engine: 'triplea', rules: 'standard' });
+      // Only where this server has been told of an engine. Standard is the one ruleset of ours that engine plays so far, whatever was asked for.
+      if (body.engine === 'triplea' && canWar(this.env, body.id, this.ctx)) Object.assign(this.meta, { engine: 'triplea', rules: 'standard', file: fileFor(this.env) });
       this.put('meta', this.meta);
       if (this.meta.engine) this.war = new War(this);
       return Response.json({ ok: true });
@@ -246,7 +246,8 @@ export class GameRoom extends DurableObject {
         case 'settings': {
           this.need(who); this.hostOnly(who);
           if (this.meta.started) throw new GameError('The game has started.');
-          if (hasRuleset(msg.rules)) this.meta.rules = msg.rules;
+          if (this.starting) throw new GameError('The war is already starting: its settings are fixed.'); // the engine has been told them
+          if (hasRuleset(msg.rules) && !this.war) this.meta.rules = msg.rules;
           if (msg.options) this.meta.options = cleanOptions(msg.options);
           if (msg.name) { this.meta.name = String(msg.name).slice(0, 60); others = Object.values(this.meta.seats).map((s) => s.token); }
           break;
@@ -513,7 +514,7 @@ export class GameRoom extends DurableObject {
       if (x?.token && s.readyState <= 1 && !players.some((p) => p.name === x.name)) players.push({ name: x.name });
     }
     return {
-      id: this.meta.id, name: this.meta.name, rules: this.meta.rules, engine: this.meta.engine ?? null, options: this.meta.options,
+      id: this.meta.id, name: this.meta.name, rules: this.meta.rules, engine: this.meta.engine ?? null, file: this.meta.engine ? fileOf(this.meta) : null, options: this.meta.options,
       started: this.meta.started, isHost: this.meta.host === token,
       seats: this.publicSeats(token, online), watchers: players.length,
     };

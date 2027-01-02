@@ -9,6 +9,7 @@ import * as index from '../public/engine/index.js';
 import { botPhase, BOT_LEVELS } from '../public/engine/bot.js';
 import { battleOdds } from '../public/engine/odds.js';
 import { ORDER, POWERS } from '../public/engine/powers.js';
+import { makeRules } from '../public/engine/rules.js';
 import { createOurBot } from '../triplea/ourbot.mjs';
 import { POWER } from '../public/play/translate.mjs';
 import names from '../public/play/names.json' with { type: 'json' };
@@ -20,6 +21,26 @@ export const T_LEVELS = { 't-easy': { name: 'TripleA Easy', kind: 'easy' }, 't-f
 export const THEIRS = Object.fromEntries(ORDER.map((p) => [p, Object.keys(POWER).filter((t) => POWER[t] === p)]));
 /** Can a TripleA game be made on this server, for a game of this name? */
 export const canWar = (env, id, ctx) => !!engineFor(env, id, ctx);
+
+/**
+ * Which rules file a game plays, kept with the game from the moment it is made (`meta.file`): 'standard', our own
+ * Standard, or 'balanced', TripleA's own file, which every game played before ours was made. A record with no `file` is
+ * one of those.
+ */
+export const fileFor = (env) => (env.ENGINE_STANDARD ? 'standard' : 'balanced');
+export const fileOf = (meta) => meta.file ?? 'balanced';
+/** That file, as the engine names it. Only a new game is made from it: after that the save is the game, rules and all. */
+export const rulesFile = (env, meta) => (fileOf(meta) === 'standard' ? env.ENGINE_STANDARD : env.ENGINE_XML);
+/**
+ * The host's switches as the engine's own options. Research is off: our rulesets have it off, and the lobby has no
+ * choice for it. Balanced lets nobody switch its objectives off, and its lobby never offered to.
+ */
+export function engineOptions(meta) {
+  const off = { 'Tech Development': false };
+  if (fileOf(meta) !== 'standard') return off;
+  const { bonuses, scramble } = makeRules(meta.rules, meta.options);
+  return { 'National Objectives': bonuses, 'Scramble Rules In Effect': scramble, ...off };
+}
 
 /** What our computer players think with: our own rules engine. TripleA judges every order they send. */
 const THINK = { ...index, botPhase, BOT_LEVELS, battleOdds };
@@ -83,7 +104,7 @@ export class War {
       add(k, line) { this.put(k, [...(this.get(k) ?? []), line].slice(-200)); },
     };
     this.keeper = createKeeper({
-      store: this.store, engine: this.engine, xml: room.env.ENGINE_XML, autoSettle: false, patient: false, // the room answers a little at a time, and waits out nobody's turn
+      store: this.store, engine: this.engine, xml: rulesFile(room.env, room.meta), autoSettle: false, patient: false, // the room answers a little at a time, and waits out nobody's turn
       ours: (level) => createOurBot({ engine: THINK, names, level }),
       log: (...a) => console.log(room.meta?.id, ...a),
     });
@@ -108,8 +129,7 @@ export class War {
   async start() {
     const seats = {};
     for (const p of ORDER) for (const t of THEIRS[p]) seats[t] = kindFor(this.room.meta.seats[p]);
-    // Research is off, as on the trial page: the lobby has no choice for it yet. (Our rulesets' house options become TripleA's own options when Standard moves over.)
-    try { this.note((await this.keeper.newGame({ seats, options: { 'Tech Development': false } })).state); } catch (e) { throw this.plain(e); }
+    try { this.note((await this.keeper.newGame({ seats, options: engineOptions(this.room.meta) })).state); } catch (e) { throw this.plain(e); }
   }
   /** For the turn emails: which turn it is, and whose. */
   turnKey() { const l = this.last; return l && !l.over && l.round !== null ? `${l.round}:${l.player}` : null; }

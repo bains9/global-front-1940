@@ -14,7 +14,7 @@ import { newGame, addUnit, seatCarriers, setWar, landStatus, canalHolder } from 
 import { isSeaZone, zoneName, zone as mapZone, canals } from '/engine/map.js';
 import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
-import { stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
+import { rulesOf, stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
   roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead, strikeWords } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf, landingsFrom } from './story.mjs';
@@ -30,9 +30,6 @@ import { follow, split } from '/js/follow.js';
 import { dice3d } from '/js/dice3d.js';
 import { tellUpdate, startOffline, canInstall, installGame } from '/js/install.js';
 
-// Which rules a game is played by. Until a game can ask for a rules file of ours (the plan's Tasks 5 and 6) every game
-// on this page is played by TripleA's own file for Global 1940, its Balanced version.
-const RULES = { name: 'Global 1940 Balanced', by: 'TripleA\'s own rules file', blurb: 'This game is played by TripleA\'s own rules for Global 1940, in their Balanced version. The rule sets of the original game (Standard, Tournament, Bloodbath) are being moved over to this engine.' };
 const TOUCHY = matchMedia('(hover: none)').matches; // a finger, not a mouse: things are tapped, not dragged from the panel
 const CLICK = TOUCHY ? 'tap' : 'click', CLICKS = TOUCHY ? 'Tap' : 'Click'; // what is done to a thing on this screen, in words
 const engine = { newGame, addUnit, seatCarriers, setWar, isSeaZone };
@@ -70,8 +67,18 @@ await loadPieces().catch(() => {});
 let live = false; // the page has taken in its game: until then a click or a drag on the map does nothing
 const board = new Board(document.getElementById('host'), { onClick: (zone, event, piece) => { if (live && !watching.showing && !event?.button) { looked = zone; clickZone(zone, piece, !!event?.shiftKey); render(); } }, onHover() {}, onGrab: (zone, piece, touch) => (live && !watching.showing ? grab(zone, piece, touch) : null) });
 // which rules this game is played by, on the map at every width (the original's tag, js/game.js rulesTag)
-const rulesTag = h('div.rules-tag', { title: RULES.blurb }, h('b', RULES.name), h('small', RULES.by));
-board.el.append(rulesTag);
+const rulesTag = h('div.rules-tag');
+/** In a room the room knows, once it has answered. On one's own computer the bridge plays TripleA's file. */
+function drawRules() {
+  const file = inRoom ? info.room?.file : 'balanced';
+  if (!file) return;
+  const rules = rulesOf(file, info.room?.options), shows = JSON.stringify(rules);
+  if (rulesTag.dataset.shows === shows) return;
+  rulesTag.dataset.shows = shows;
+  rulesTag.title = rules.blurb;
+  rulesTag.replaceChildren(h('b', rules.name), ...(rules.by ? [h('small', rules.by)] : []));
+  if (!rulesTag.isConnected) board.el.append(rulesTag);
+}
 Object.assign(board, { stackFoot: {}, labelLift: {}, roadText: 'Burma Road' }); // what the board's first layout reads before a game is drawn
 const blank = newGame({ rules: 'standard', setup: [] }), R = getRules(blank);
 board.render(blank);
@@ -369,25 +376,28 @@ function renderTop() {
       h('div.stat', { title: cities }, h('b.num', `${v.capitalsTaken}/3`), h('small', h('span.wide', 'Axis '), 'capitals', h('span.wide', ' taken')))));
 }
 
+/** What a player collects as its turn ends (logic.mjs incomeOf), its bonuses in the words of this game's rules. */
+const earns = (player) => incomeOf(raw, player, info.room?.file === 'standard');
 /** Which of this person's income lists are unfolded: the panel is redrawn whole, so it is kept here. */
 const incomeOpen = new Set();
 /** The top bar's money: what the power to move has, and what it collects as its turn ends (the original's "German PUs · +40"). */
 function purseStat(player) {
   const pus = raw.pus?.[player];
   if (pus == null) return null;
-  const inc = incomeOf(raw, player), which = player === 'British' ? 'Eur ' : player === 'UK_Pacific' ? 'Pac ' : ''; // Britain's two purses, as the original shortens them
+  const inc = earns(player), which = player === 'British' ? 'Eur ' : player === 'UK_Pacific' ? 'Pac ' : ''; // Britain's two purses, as the original shortens them
   const why = !inc ? '' : !inc.held ? `${powerName(player)} collects nothing: its capital is in enemy hands.`
     : `${powerName(player)} collects ${inc.land} from territory${inc.total - inc.land ? ` and ${inc.total - inc.land} in bonuses` : ''} as its turn ends${inc.atRisk ? `, less up to ${inc.atRisk} to convoy raids` : ''}.`;
   return h('div.stat', { title: why }, h('b.num', String(pus)), h('small', inc ? `${which}PUs · +${inc.total}` : `${which}PUs`));
 }
 /** What a player collects as its turn ends, line by line: the original's "Income" section (js/game.js). Null where the engine has not said. */
 function incomeLines(player, mine = true) {
-  const inc = incomeOf(raw, player);
+  const inc = earns(player);
   if (!inc) return null;
   const line = (text, n, on = true) => h('div.row.between', h(`span${on ? '' : '.dim'}`, text), h(`b.num${on ? '' : '.dim'}`, n));
   const whose = mine ? 'your' : 'its', Whose = mine ? 'Your' : 'Its';
   return [line('Territory', String(inc.land)),
     ...inc.bonuses.map((b) => line(b.text, b.met ? `+${b.value}` : `(${b.value})`, b.met)),
+    raw.options?.['National Objectives'] === false ? h('p.dim', { style: 'margin:0' }, 'House rule: this game has no national objectives.') : null,
     inc.other ? line('Other income', `${inc.other > 0 ? '+' : ''}${inc.other}`) : null,
     !inc.held ? h('div.note.bad', `${Whose} capital is in enemy hands: no income this turn.`) : null,
     inc.atRisk ? h('div.note.bad', `Enemy ships in ${whose} convoy zones (${inc.raided.map(placeName).join(', ')}) may cost up to ${plural(inc.atRisk, 'PU')} as the turn ends.`) : null].filter(Boolean);
@@ -1171,6 +1181,7 @@ function render() {
   if (lost) lostBanner.textContent = lost;
   const watched = watching.showing;
   drawGame(watched ? watched.game : game);
+  drawRules();
   who.textContent = me ? `You are ${me}` : '';
   const q = raw?.question, mine = mineNow();
   let hl = { selected: null, reach: new Set(), foes: new Set() };
@@ -1843,11 +1854,11 @@ function money() {
   const mine = new Set(myPlayers().map(powerOf));
   const rows = Object.entries(POWERS).map(([id, p]) => {
     const pus = id === 'uk' ? `${game.powers.uk.pus} + ${game.powers.uk.pacific?.pus ?? 0}` : game.powers[id]?.pus ?? 0;
-    const gets = (SEAT_ROWS.find((r) => r.power === id)?.players ?? []).map((player) => incomeOf(raw, player)).filter(Boolean);
+    const gets = (SEAT_ROWS.find((r) => r.power === id)?.players ?? []).map((player) => earns(player)).filter(Boolean);
     return h(`tr${mine.has(id) ? '.me' : ''}`, h('td', p.name), h('td', `${pus} PUs`), h('td', gets.length ? `+${gets.map((inc) => inc.total).join(' + ')}` : ''));
   });
   // this person's own powers, line by line: which bonuses each has now, whatever the step
-  const own = myPlayers().map((player) => [player, incomeOf(raw, player)]).filter(([, inc]) => inc).map(([player, inc]) =>
+  const own = myPlayers().map((player) => [player, earns(player)]).filter(([, inc]) => inc).map(([player, inc]) =>
     h('details.play-list.play-income', { open: incomeOpen.has(player), on: { toggle: (e) => { if (e.target.open) incomeOpen.add(player); else incomeOpen.delete(player); } } }, h('summary', `${powerName(player)}${player === 'UK_Pacific' ? ' (Pacific)' : ''}: ${inc.held ? `+${inc.total} a turn${inc.atRisk ? `, up to ${inc.atRisk} at risk` : ''}` : 'no income'}`), h('div.section', incomeLines(player))));
   return h('div.play-rows', h('table.play-money', h('thead', h('tr', h('th', ''), h('th', 'Has'), h('th', 'Collects'))), h('tbody', rows)), own);
 }

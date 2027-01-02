@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead, strikeWords } from '../public/play/logic.mjs';
+import { rulesOf, stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead, strikeWords } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1220,6 +1220,26 @@ test('a bonus is named in plain words from the rules file\'s own name for it', (
   assert.equal(bonusName('triggerAttachment_Russians_4_Archangel_Lend_Lease_Lane_War_With_Japan'), 'Archangel Lend Lease Lane War with Japan');
   assert.equal(bonusName('objectiveAttachment_Japanese_3_Control_Honolulu_Or_Sydney_Or_Calcutta_Or_Western_United_States'), 'Control Honolulu or Sydney or Calcutta or Western United States');
   assert.equal(bonusName('Some_Other_Name'), 'Some Other Name', 'a name of another shape is shown as it is');
+});
+
+test('in a game on our Standard a bonus is told in our Standard\'s own words', () => {
+  const ours = (name) => bonusName(name, true);
+  assert.equal(ours('objectiveAttachment_Germans_1_Trade_with_Russia'), 'At peace with the Soviet Union, which sends grain and oil');
+  assert.equal(ours('objectiveAttachment_UK_Pacific_2_Kwangtung_And_Malaya'), 'At war with Japan: the UK holds Kwangtung and Malaya');
+  assert.equal(ours('triggerAttachment_ANZAC_1_Control_Original_And_Malaya'), 'At war with Japan: ANZAC holds all its original land, and an Ally holds Malaya');
+  assert.equal(ours('objectiveAttachment_Germans_9_Something_New'), 'Something New', 'one that is not on our list');
+  assert.equal(ours('objectiveAttachment_Dutch_1_Something_New'), 'Something New');
+  assert.equal(ours('Some_Other_Name'), 'Some Other Name');
+  assert.equal(incomeOf(told, 'Japanese', true).bonuses[0].text, 'At peace with the United States: Japan hasn\'t attacked French Indo-China, or declared war on the UK or ANZAC unprovoked');
+});
+
+test('the map says which rules a game is played by, and what the host has switched off', () => {
+  assert.deepEqual(rulesOf('standard', {}), { name: 'Standard 1940', by: null, blurb: 'The full war from summer 1940: nine powers, bonus objectives, scrambling, neutrals.' });
+  assert.equal(rulesOf('standard', { bonuses: false, scramble: false }).by, 'House rules: no national objectives, no scrambling');
+  const other = rulesOf('balanced', { bonuses: false });
+  assert.equal(other.name, 'Global 1940 Balanced');
+  assert.equal(other.by, 'TripleA\'s own rules file', 'its options are not ours to name');
+  assert.match(other.blurb, /before/);
 });
 
 test('what a power collects: its land, each bonus met or not, and the total the engine reckons', () => {

@@ -15,14 +15,18 @@ const freePort = () => new Promise((resolve, reject) => {
   s.listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => resolve(port)); });
 });
 
-/** Where the engine and the rules file are, from the environment; null when they are not all there. */
+/**
+ * Where the engine and the rules files are, from the environment; null when they are not all there. `xml`: TripleA's
+ * Balanced; `standard`: our own Standard, null in a TripleA copy from before it was made.
+ */
 export function engineHome(env = process.env) {
   const home = env.TRIPLEA_HOME, javaHome = env.JAVA_HOME;
   const install = env.TRIPLEA_INSTALL ?? (home ? path.join(home, 'game-app', 'web-host', 'build', 'install', 'web-host') : null);
   const xml = env.TRIPLEA_XML ?? (home ? path.join(home, 'game-app', 'game-core', 'src', 'testFixtures', 'resources', 'ww2_g40_balanced.xml') : null);
+  const ours = env.TRIPLEA_STANDARD ?? (home ? path.join(home, 'game-app', 'web-host', 'src', 'main', 'resources', 'rules', 'global_1940_standard.xml') : null);
   if (!javaHome || !install || !xml) return null;
   if (!fs.existsSync(path.join(install, 'lib')) || !fs.existsSync(xml)) return null;
-  return { javaHome, install, xml };
+  return { javaHome, install, xml, standard: ours && fs.existsSync(ours) ? ours : null };
 }
 
 /**

@@ -46,7 +46,9 @@ export function phaseOf(step) {
  *          (each once); and the zones of ours that this state has no territory for (the rules file does not have them)
  */
 export function toOurs(state, names, { newGame, addUnit, seatCarriers, setWar, isSeaZone }) {
-  const game = newGame({ rules: 'standard', setup: [] });
+  // what the host has switched off, by the engine's own options: our computer players reckon with it
+  const has = (name) => state.options?.[name] ?? true;
+  const game = newGame({ rules: 'standard', options: { bonuses: has('National Objectives'), scramble: has('Scramble Rules In Effect') }, setup: [] });
   const unknown = new Set(), seen = new Set();
   for (const [name, theirs] of Object.entries(state.board ?? {})) {
     const id = names[name];

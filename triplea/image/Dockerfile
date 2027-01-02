@@ -1,5 +1,5 @@
 # The Java side of a game on TripleA's engine, for Cloudflare Containers: a stock Java 25 runtime, our built web host
-# (TripleA's engine with our own module, game-app/web-host in the TripleA copy) and the rules file. Nothing else goes
+# (TripleA's engine with our own module, game-app/web-host in the TripleA copy) and the two rules files. Nothing else goes
 # in: a game's save lives in its room and comes in through the door. triplea/image/make.mjs puts lib/ and rules/
 # beside this file.
 FROM eclipse-temurin:25-jre

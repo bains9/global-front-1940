@@ -13,6 +13,7 @@ import { ORDER, sideOf } from '../public/engine/powers.js';
 import { FACILITIES } from '../public/engine/units.js';
 import { zone, zoneIds, landIds, seaIds, canals, isSeaZone } from '../public/engine/map.js';
 import { POWER, UNIT, BASE } from '../public/play/translate.mjs';
+import { bonusName } from '../public/play/logic.mjs';
 
 const HOME = process.env.TRIPLEA_HOME;
 const skip = HOME ? false : 'set TRIPLEA_HOME (the TripleA copy) to run this one';
@@ -205,7 +206,7 @@ function theirsOf(player) {
   const tree = (a) => [a, ...a.options.filter((o) => ['conditions', 'trigger'].includes(o.name)).flatMap((o) => split(o.value)).flatMap((n) => of(n).flatMap(tree))];
   const pays = (a) => (a.kind === 'RulesAttachment' ? value(a, 'objectiveValue') : value(a, 'resource') === 'PUs' && value(a, 'resourceCount'));
   return attachments.filter((a) => a.to === player && pays(a)).map((a) => {
-    const one = { pu: +pays(a), each: false, once: value(a, 'uses') === '1', need: 0, places: [], side: [], war: '', peace: '', economy: player === 'UK_Pacific' ? 'pacific' : player === 'British' ? 'europe' : null };
+    const one = { name: a.name, pu: +pays(a), each: false, once: value(a, 'uses') === '1', need: 0, places: [], side: [], war: '', peace: '', economy: player === 'UK_Pacific' ? 'pacific' : player === 'British' ? 'europe' : null };
     for (const c of tree(a)) {
       for (const o of c.options) {
         const m = /^(allied|direct)(Ownership|Presence)Territories$/.exec(o.name);
@@ -227,7 +228,7 @@ function theirsOf(player) {
     return { ...one, need: one.each ? null : one.need, places: sorted(one.places), side: sorted(one.side) };
   });
 }
-const byKey = (list) => list.map((o) => JSON.stringify(o)).sort();
+const byKey = (list) => list.map(({ name, ...o }) => JSON.stringify(o)).sort();
 
 for (const p of ORDER) {
   test(`${p}'s national objectives are our Standard's: amounts, places, who must hold them, and the wars they need`, { skip }, () => {
@@ -238,3 +239,20 @@ for (const p of ORDER) {
     assert.deepEqual(byKey(players.flatMap(theirsOf)), byKey(ours));
   });
 }
+
+test('each bonus the file pays is told on the page in the words our Standard has for that very one', { skip }, () => {
+  let told = 0;
+  for (const p of ORDER) {
+    const ours = oursOf(p).map((o) => (p === 'italy' ? { ...o, war: '' } : o));
+    for (const player of Object.keys(POWER).filter((t) => POWER[t] === p)) {
+      for (const one of theirsOf(player)) {
+        const at = BONUSES.standard[p].findIndex((b) => b.text === bonusName(one.name, true));
+        assert.ok(at >= 0, `${one.name} has no words of ours`);
+        const { name, ...rest } = one;
+        assert.deepEqual(rest, ours[at], name);
+        told++;
+      }
+    }
+  }
+  assert.equal(told, 27);
+});

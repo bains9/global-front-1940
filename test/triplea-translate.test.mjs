@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import '../public/engine/board.js';
 import { SETUP } from '../public/engine/board.js';
-import { newGame } from '../public/engine/index.js';
+import { newGame, getRules } from '../public/engine/index.js';
 import { addUnit, seatCarriers, setWar, atWar } from '../public/engine/state.js';
 import { kamikazesLeft } from '../public/engine/combat.js';
 import { seaMarks } from '../public/js/board.js';
@@ -193,4 +193,11 @@ test('a kamikaze symbol counts the strikes the engine says Japan has left', () =
   assert.equal(left({ Japanese: { left: 0, zones: [], atBattles: true } }), 0);
   assert.equal(left({}), 0, 'a game played without them has none');
   assert.equal(left(undefined), 6, 'an engine that does not say leaves our own start');
+});
+
+test('the host\'s switches come with the board, so that our computer players do not count on what is off', () => {
+  const rules = (options) => getRules(toOurs({ ...start, options }, names, engine).game);
+  assert.deepEqual([rules({ 'National Objectives': false, 'Scramble Rules In Effect': false }).bonuses, rules({ 'Scramble Rules In Effect': false }).scramble], [false, false]);
+  assert.deepEqual([rules({ 'Scramble Rules In Effect': true }).bonuses, rules({ 'Scramble Rules In Effect': true }).scramble], [true, true], 'a file that lets nobody switch its objectives plays with them');
+  assert.equal(rules(undefined).scramble, true);
 });

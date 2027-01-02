@@ -2,6 +2,8 @@
 // Everything here is in TripleA's own names; the page turns them into ours to draw.
 import { UNIT, BASE, POWER } from './translate.mjs';
 import { likely, percent } from '../js/dice.js';
+import { BONUSES } from '../engine/bonuses.js';
+import { RULESETS, houseRules } from '../engine/rules.js';
 
 /** The order kinds are listed in: land, air, sea, as our own panels do. */
 const ORDER = ['infantry', 'marine', 'artillery', 'mech_infantry', 'armour', 'aaGun', 'fighter', 'tactical_bomber', 'bomber', 'submarine', 'destroyer', 'cruiser', 'carrier', 'battleship', 'transport'];
@@ -587,12 +589,26 @@ export function battlesOfTurn(ids, starts, players, given) {
   return own;
 }
 /**
+ * Which rules a game is played by, for the tag on the map (the original's, js/game.js rulesTag): { name, by, blurb }.
+ * @param file     'standard' (our own Standard) or 'balanced' (TripleA's own file, which games made before ours play)
+ * @param options  the host's switches, as the room keeps them
+ */
+export function rulesOf(file, options) {
+  if (file !== 'standard') return { name: 'Global 1940 Balanced', by: 'TripleA\'s own rules file', blurb: 'This game was made before the new engine had our Standard rules. It plays TripleA\'s own rules for Global 1940, in their Balanced version, to its end.' };
+  const house = houseRules('standard', options);
+  return { name: RULESETS.standard.name, by: house.length ? `House rules: ${house.join(', ')}` : null, blurb: RULESETS.standard.blurb };
+}
+/**
  * A bonus in plain words, from the rules file's own name for it: "objectiveAttachment_Germans_1_Trade_with_Russia" →
  * "Trade with Russia". The file's names begin with what kind of thing it is, the player and a number; the rest is the
- * name. A name of another shape is shown as it is.
+ * name. A name of another shape is shown as it is. In a game on our Standard (`standard`) the number is the bonus's
+ * place in our own list for that power (engine/bonuses.js), and it is told in our own words.
  */
-export function bonusName(name) {
-  const rest = /^(?:objective|trigger)Attachment_.*?_\d+_(.+)$/.exec(name)?.[1] ?? name;
+export function bonusName(name, standard = false) {
+  const [, player, n, called] = /^(?:objective|trigger)Attachment_(.*?)_(\d+)_(.+)$/.exec(name) ?? [];
+  const ours = standard && BONUSES.standard[POWER[player]]?.[n - 1];
+  if (ours) return ours.text;
+  const rest = called ?? name;
   return rest.replace(/_/g, ' ').replace(/ (Or|And|Of|The|In|With|At|To) /g, (m) => m.toLowerCase());
 }
 /**
@@ -600,12 +616,12 @@ export function bonusName(name) {
  * "Income" section, js/game.js): { land, total, other, held, atRisk, raided, bonuses: [{ text, value, met }] }.
  * `other`: income the list of bonuses does not explain; `held`: it has its capital (without it, nothing is collected);
  * `atRisk`: the most enemy ships in its convoy zones (`raided`, in the engine's names) can take, the dice not yet
- * thrown. Null where the engine has not said.
+ * thrown. `standard`: a game on our Standard, whose bonuses have our own words. Null where the engine has not said.
  */
-export function incomeOf(state, player) {
+export function incomeOf(state, player, standard = false) {
   const c = state?.collect?.[player];
   if (!c) return null;
-  const bonuses = (state.objectives?.[player] ?? []).map((b) => ({ text: bonusName(b.name), value: b.value, met: !!b.met }));
+  const bonuses = (state.objectives?.[player] ?? []).map((b) => ({ text: bonusName(b.name, standard), value: b.value, met: !!b.met }));
   const held = c.capital !== false, met = bonuses.reduce((n, b) => n + (b.met ? b.value : 0), 0);
   return { land: c.land, total: c.total, other: held ? c.total - c.land - met : 0, held, atRisk: c.atRisk ?? 0, raided: c.raided ?? [], bonuses };
 }

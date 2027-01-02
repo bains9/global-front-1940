@@ -10,19 +10,25 @@ import { assemble } from '../triplea/image/make.mjs';
 const recipe = fs.readFileSync(new URL('../triplea/image/Dockerfile', import.meta.url), 'utf8');
 const tree = (dir, at = '') => fs.readdirSync(path.join(dir, at), { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? tree(dir, `${at}${e.name}/`) : [`${at}${e.name}`])).sort();
 
-test('the image folder holds the recipe, every jar and the rules file, and nothing else', () => {
+test('the image folder holds the recipe, every jar and the two rules files, and nothing else', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'image-')), install = path.join(root, 'install'), out = path.join(root, 'out');
   fs.mkdirSync(path.join(install, 'lib'), { recursive: true });
   fs.mkdirSync(path.join(install, 'bin'));
   for (const f of ['lib/web-host.jar', 'lib/game-core.jar', 'lib/notes.txt', 'lib/kept.json', 'bin/web-host.bat']) fs.writeFileSync(path.join(install, f), f.endsWith('.jar') ? 'PK jar' : 'not for the image');
   const xml = path.join(root, 'ww2_g40_balanced.xml');
   fs.writeFileSync(xml, '<game/>');
+  const standard = path.join(root, 'global_1940_standard.xml');
+  fs.writeFileSync(standard, '<game>ours</game>');
   fs.mkdirSync(path.join(out, 'lib'), { recursive: true });
   fs.writeFileSync(path.join(out, 'lib', 'old.jar'), 'from an earlier build');
   fs.writeFileSync(path.join(out, 'save.tsvg'), 'left lying about');
-  const made = assemble({ install, xml, out });
-  assert.deepEqual(tree(out), ['Dockerfile', 'lib/game-core.jar', 'lib/web-host.jar', 'rules/ww2_g40_balanced.xml']);
-  assert.deepEqual({ jars: made.jars, rules: made.rules }, { jars: 2, rules: 'ww2_g40_balanced.xml' });
+  const made = assemble({ install, xml, standard, out });
+  assert.deepEqual(tree(out), ['Dockerfile', 'lib/game-core.jar', 'lib/web-host.jar', 'rules/global_1940_standard.xml', 'rules/ww2_g40_balanced.xml']);
+  assert.deepEqual({ jars: made.jars, rules: made.rules }, { jars: 2, rules: ['ww2_g40_balanced.xml', 'global_1940_standard.xml'] });
+  assert.equal(fs.readFileSync(path.join(out, 'rules', 'global_1940_standard.xml'), 'utf8'), '<game>ours</game>');
+  fs.rmSync(standard);
+  assert.throws(() => assemble({ install, xml, standard, out }), /rules file/);
+  assert.equal(tree(out).length, 5, 'and what was there is left alone');
   assert.equal(made.bytes, 12, 'the size it reports is the jars\' own');
   assert.equal(fs.readFileSync(path.join(out, 'Dockerfile'), 'utf8'), recipe);
   fs.rmSync(root, { recursive: true, force: true });
@@ -56,6 +62,7 @@ test('the recipe runs the door where the room looks for it, as nobody special, w
   if (fs.existsSync(settings)) {
     const text = fs.readFileSync(settings, 'utf8');
     assert.match(text, /"ENGINE_XML":\s*"\/opt\/gf\/rules\/ww2_g40_balanced\.xml"/);
+    assert.match(text, /"ENGINE_STANDARD":\s*"\/opt\/gf\/rules\/global_1940_standard\.xml"/);
     assert.match(text, /"ENGINE":\s*"container"/);
     assert.match(text, /"class_name":\s*"GameRoom",\s*"scheduling_policy":\s*"durable_object"/);
     assert.match(text, /"name":\s*"global-front-1940-test"/, 'never the live game\'s name');

@@ -46,11 +46,14 @@ export function renderHome(app, go, who = null, triplea = false) {
   const rules = h('div.rulesets', Object.values(RULESETS).map((r, i) => h('label.ruleset',
     h('input', { type: 'radio', name: 'rules', value: r.id, checked: i === 0 }),
     h('span', h('b', r.name), h('small', r.blurb)))));
+  // Where the server has TripleA's engine, a game can be made on it. Such a game plays our Standard, with Standard's own
+  // options: the list of rulesets is put away while the box is ticked.
+  const engineIn = triplea ? h('input', { type: 'checkbox', name: 'engine' }) : null;
   // Only the on/off options the chosen ruleset allows are offered (LHTR has no bonuses or scramble).
   const optBox = h('div.ruleset-opts');
   const checks = {};
   const showOptions = () => {
-    const r = RULESETS[rules.querySelector('input[name=rules]:checked')?.value] ?? Object.values(RULESETS)[0];
+    const r = (!engineIn?.checked && RULESETS[rules.querySelector('input[name=rules]:checked')?.value]) || RULESETS.standard;
     optBox.replaceChildren(...r.hostOptions.filter((k) => OPTIONS[k].type === 'choice').map((k) => {
       checks[k] ??= h('select.input', Object.entries(OPTIONS[k].choices).map(([v, text]) => h('option', { value: v, selected: +v === OPTIONS[k].default }, text)));
       return h('label.field', h('span', OPTIONS[k].label), checks[k]);
@@ -60,11 +63,8 @@ export function renderHome(app, go, who = null, triplea = false) {
     }), r.hostOptions.some((k) => OPTIONS[k].off) ? h('small.dim', HOUSE_NOTE) : '');
   };
   rules.addEventListener('change', showOptions);
-  // Where the server has TripleA's engine, a game can be made on it. Such a game plays TripleA's own rules file, so our
-  // rulesets and their options are put away while the box is ticked.
-  const engineIn = triplea ? h('input', { type: 'checkbox', name: 'engine' }) : null;
   const rulesField = h('div.field', h('span', 'Ruleset'), rules);
-  engineIn?.addEventListener('change', () => { for (const el of [rulesField, optBox]) el.style.display = engineIn.checked ? 'none' : ''; }); // (`hidden` loses to the field's own display)
+  engineIn?.addEventListener('change', () => { rulesField.style.display = engineIn.checked ? 'none' : ''; showOptions(); }); // (`hidden` loses to the field's own display)
   const createBtn = h('button.btn.primary.big', { type: 'submit' }, 'Create game');
 
   const form = h('form', {
@@ -103,7 +103,7 @@ export function renderHome(app, go, who = null, triplea = false) {
   h('label.field', h('span', 'Your name'), nameIn),
   h('label.field', h('span', 'Game title'), titleIn),
   engineIn && h('label.check', engineIn, 'Play on TripleA\'s engine (trial)'),
-  engineIn && h('small.dim', 'TripleA judges every move and rolls the dice, on its own 1940 rules. Our rulesets below are not used in such a game.'),
+  engineIn && h('small.dim', 'TripleA judges every move and rolls the dice. Such a game plays our Standard 1940 rules; the other rulesets come later.'),
   rulesField,
   optBox,
   createBtn);

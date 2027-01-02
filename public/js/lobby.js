@@ -117,10 +117,11 @@ export function renderLobby(app, room, go) {
     const mine = ORDER.filter((p) => r.seats[p]?.mine);
     const bots = ORDER.filter((p) => r.seats[p]?.bot).length, people = filled - bots;
     const house = houseRules(r.rules, r.options); // audit D94
-    const triplea = r.engine === 'triplea'; // a game on TripleA's engine plays TripleA's own rules file: our rulesets and options are not its
-    part(head, [r.name, r.rules, r.engine, filled, bots, mine.length, house], () => [
-      h('h1', r.name), h('p', `${triplea ? 'TripleA\'s engine (trial)' : RULESETS[r.rules]?.name ?? r.rules} · ${filled} of 9 nations claimed${bots ? ` · ${bots} by the computer` : ''}${mine.length ? ` · you hold ${mine.length}` : ''}`),
-      house.length && !triplea ? h('p', `House rules: ${house.join(', ')}.`) : null]);
+    const triplea = r.engine === 'triplea', theirs = triplea && r.file !== 'standard'; // a game on TripleA's engine from before it had our Standard plays TripleA's own rules file: our rulesets and options are not its
+    const plays = RULESETS[r.rules]?.name ?? r.rules;
+    part(head, [r.name, r.rules, r.engine, r.file, filled, bots, mine.length, house], () => [
+      h('h1', r.name), h('p', `${theirs ? 'TripleA\'s engine (trial)' : triplea ? `${plays} on TripleA's engine (trial)` : plays} · ${filled} of 9 nations claimed${bots ? ` · ${bots} by the computer` : ''}${mine.length ? ` · you hold ${mine.length}` : ''}`),
+      house.length && !theirs ? h('p', `House rules: ${house.join(', ')}.`) : null]);
     for (const p of ORDER) part(cards[p], [r.seats[p], r.rules, r.engine, r.isHost], () => drawSeat(p));
     part(foot, [r.isHost, filled < 9, !people, starting], () => [
       h('div.grow.muted', r.isHost
@@ -129,9 +130,10 @@ export function renderLobby(app, room, go) {
         : 'The host starts the game once every nation is claimed.'),
       r.isHost && people && filled < 9 ? fillPicker() : null,
       r.isHost ? h('button.btn.primary.big', { disabled: starting || filled < 9 || !people, on: { click: start } }, starting ? 'Starting…' : 'Start the war') : null]);
-    part(settings, [r.isHost, r.rules, r.engine, r.options], () => (triplea
+    part(settings, [r.isHost, r.rules, r.engine, r.file, r.options], () => (theirs
       ? h('p.dim', 'This game is played on TripleA\'s engine: it judges every move and rolls the dice. It plays TripleA\'s own 1940 rules (its "Balanced" file), with research off. Our computer players and TripleA\'s own can both take seats. Starting takes a few seconds.')
-      : r.isHost ? hostSettings(r) : h('p.dim', 'Ruleset: ', RULESETS[r.rules]?.blurb ?? '')));
+      : [r.isHost ? hostSettings(r, triplea) : h('p.dim', 'Ruleset: ', RULESETS[r.rules]?.blurb ?? ''),
+        triplea ? h('p.dim', 'TripleA\'s engine judges every move and rolls the dice. Our computer players and TripleA\'s own can both take seats. Starting takes a few seconds.') : null]));
   }
 
   /** The war is started once: a game on TripleA's engine takes a few seconds, and a second click must not ask again. */
@@ -149,7 +151,8 @@ export function renderLobby(app, room, go) {
     on: { change: ({ target: { value: level } }) => (level ? Promise.all(ORDER.filter((p) => !room.room.seats[p]).map((power) => act({ t: 'bot', power, level }, foot))) : null) },
   }, h('option', { value: '' }, 'Computers for the rest…'), levelsFor(room.room).map(([id, level]) => h('option', { value: id }, level)));
 
-  function hostSettings(r) {
+  /** `fixed`: the ruleset cannot be changed, only its options (a game on TripleA's engine, which plays Standard alone so far). */
+  function hostSettings(r, fixed = false) {
     const sel = h('select.input', { on: { change: (e) => act({ t: 'settings', rules: e.target.value }) } },
       Object.values(RULESETS).map((x) => h('option', { value: x.id, selected: x.id === r.rules }, x.name)));
     const opt = (key) => h('label.check', h('input', {
@@ -163,7 +166,8 @@ export function renderLobby(app, room, go) {
     // Only the on/off options this ruleset allows (LHTR has no bonuses or scramble).
     const opts = (RULESETS[r.rules]?.hostOptions ?? []).filter((k) => OPTIONS[k].type === 'bool');
     return h('div.lobby-settings',
-      h('label.field', h('span', 'Ruleset'), sel, h('small.dim', RULESETS[r.rules]?.blurb ?? '')),
+      fixed ? h('div.field', h('span', 'Ruleset'), h('b', RULESETS[r.rules]?.name ?? r.rules), h('small.dim', RULESETS[r.rules]?.blurb ?? ''))
+        : h('label.field', h('span', 'Ruleset'), sel, h('small.dim', RULESETS[r.rules]?.blurb ?? '')),
       ...picks.map((k) => h('label.field', h('span', OPTIONS[k].label), pick(k))),
       opts.length ? h('div.field', h('span', 'Options'), ...opts.map(opt), opts.some((k) => OPTIONS[k].off) ? h('small.dim', HOUSE_NOTE) : null) : null);
   }

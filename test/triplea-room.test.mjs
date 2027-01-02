@@ -18,7 +18,7 @@ const busy = (player) => ({ question: null, step: { round: 1, name: `${player}St
  */
 async function table({ states = null, bobs = ['ussr'], ours = [], vars = {}, accounts = null, name = 'Test war' } = {}) {
   const h = await houseOn({ prepare: (d) => { if (states) d.states = states.map((s) => ({ ...s })); } });
-  const s = await created({ engine: 'triplea', name }, { vars: { ENGINE_URL: h.house.url, ENGINE_XML: 'rules.xml', ...vars } });
+  const s = await created({ engine: 'triplea', name }, { vars: { ENGINE_URL: h.house.url, ENGINE_XML: 'rules.xml', ENGINE_STANDARD: 'standard.xml', ...vars } });
   if (accounts) for (const [id, who] of Object.entries(accounts)) await s.env.ACCOUNTS.getByName(id).signIn(who);
   const [annAcct, bobAcct] = accounts ? Object.keys(accounts) : [null, null];
   const ann = join(s.entry, ANN, annAcct), bob = join(s.entry, BOB, bobAcct);
@@ -74,8 +74,8 @@ test('starting the war tells the engine who sits where, and keeps the first save
     assert.equal(t.room.meta.started, true);
     assert.equal(t.room.game, null, 'our own engine holds no game for it');
     const body = t.door().startBodies[0];
-    assert.equal(body.xml, 'rules.xml');
-    assert.deepEqual(body.options, { 'Tech Development': false }, 'research is off, as the lobby says');
+    assert.equal(body.xml, 'standard.xml', 'our own Standard');
+    assert.deepEqual(body.options, { 'National Objectives': true, 'Scramble Rules In Effect': true, 'Tech Development': false }, 'research is off, as the lobby says');
     // to the engine a seat of our own computer player is a person's: the room answers for it
     assert.deepEqual(body.seats, { Germans: 'person', Russians: 'person', Japanese: 'person', Americans: 'fast', Chinese: 'fast', British: 'fast', UK_Pacific: 'fast', Italians: 'fast', ANZAC: 'fast', French: 'fast' });
     const state = got.findLast((m) => m.t === 'state');
@@ -949,5 +949,62 @@ test('a battle fought with nobody looking is kept with the game: after its progr
     assert.deepEqual((await look(BOB, 2)).state.events.map((e) => [e.n, e.battle]), [[2, 'b2']]);
     const again = new GameRoom(t.entry.ctx, t.entry.room.env); // and a room that comes back to life has them all
     assert.deepEqual((await (await again.war.fetch('game', new Request('https://room/x/t/game?log=0&events=0'), BOB)).json()).state.events.map((e) => e.n), [0, 1, 2]);
+  } finally { await t.close(); }
+});
+
+// ---- which rules file a game plays, and its house options (stage 5a, Task 6)
+test('a game made now plays our Standard, with the host\'s house options as the engine\'s own', async () => {
+  const t = await table();
+  try {
+    assert.equal(t.room.meta.file, 'standard');
+    assert.equal(t.room.roomView(ANN).file, 'standard', 'and its pages are told');
+    assert.equal(error(await t.ann.say({ t: 'settings', options: { bonuses: false, scramble: false } })), null);
+    assert.equal(error(await t.ann.say({ t: 'start' })), null);
+    assert.equal(t.door().startBodies[0].xml, 'standard.xml');
+    assert.deepEqual(t.door().startBodies[0].options, { 'National Objectives': false, 'Scramble Rules In Effect': false, 'Tech Development': false });
+  } finally { await t.close(); }
+});
+
+test('a game from before there was a choice has no file in its record, and starts on the one it was made for', async () => {
+  const t = await table();
+  try {
+    delete t.room.meta.file;
+    t.room.put('meta', t.room.meta);
+    const room = t.entry.room = new GameRoom(t.entry.ctx, t.entry.room.env); // as the room finds its record when it is next woken
+    assert.equal(room.roomView(ANN).file, 'balanced');
+    assert.equal(error(await t.ann.say({ t: 'start' })), null);
+    assert.equal(t.door().startBodies[0].xml, 'rules.xml');
+    assert.deepEqual(t.door().startBodies[0].options, { 'Tech Development': false }, 'that file lets nobody switch its objectives off');
+  } finally { await t.close(); }
+});
+
+test('a server that names no Standard file makes its games on the file it has', async () => {
+  const t = await table({ vars: { ENGINE_STANDARD: undefined } });
+  try {
+    assert.equal(t.room.meta.file, 'balanced');
+    assert.equal(error(await t.ann.say({ t: 'start' })), null);
+    assert.equal(t.door().startBodies[0].xml, 'rules.xml');
+  } finally { await t.close(); }
+});
+
+test('an ordinary game has no rules file, and a TripleA game\'s ruleset cannot be changed to one its file does not play', async () => {
+  const plain = await created({}, { vars: {} });
+  assert.equal(plain.entry.room.meta.file, undefined);
+  assert.equal(plain.entry.room.roomView(HOST).file, null);
+  const t = await table();
+  try {
+    await t.ann.say({ t: 'settings', rules: 'lhtr' });
+    assert.equal(t.room.meta.rules, 'standard');
+  } finally { await t.close(); }
+});
+
+test('the options cannot be changed in the seconds the war takes to start: the engine has been told them', async () => {
+  const t = await table();
+  try {
+    const starting = t.ann.say({ t: 'start' });
+    assert.match(error(await t.ann.say({ t: 'settings', options: { bonuses: false } })) ?? '', /already starting/);
+    await starting;
+    assert.equal(t.room.meta.started, true);
+    assert.deepEqual(t.room.meta.options, {});
   } finally { await t.close(); }
 });

@@ -78,3 +78,38 @@ test('a war in its room: made in the lobby, answered, its program put away and s
     fs.rmSync(work, { recursive: true, force: true });
   }
 });
+
+test('a war on our Standard with both options switched off: the engine has them off, and a turn pays for land alone', { skip: skip || (home.standard ? false : 'the TripleA copy has no Standard rules file') }, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'room-real-'));
+  const house = createHouse({ start: (id) => startHost({ javaHome: home.javaHome, install: home.install, work: path.join(work, id) }), port: 0, key: 'a-key-for-this-test-only' });
+  await house.start();
+  const quiet = console.log; console.log = () => {};
+  try {
+    const s = await created({ engine: 'triplea' }, { vars: { ENGINE_URL: house.url, ENGINE_KEY: 'a-key-for-this-test-only', ENGINE_XML: home.xml, ENGINE_STANDARD: home.standard } });
+    const room = s.entry.room, ann = join(s.entry);
+    await ann.hello('Ann');
+    for (const p of ORDER) await ann.say(p === 'germany' ? { t: 'claim', power: p } : { t: 'bot', power: p, level: 't-fast' });
+    await ann.say({ t: 'settings', options: { bonuses: false, scramble: false } });
+    const got = await ann.say({ t: 'start' });
+    assert.equal(got.find((m) => m.t === 'error')?.msg ?? null, null);
+    const look = async () => (await (await s.get(`/api/games/${s.id}/t/game?log=0`, { 'x-gf-token': HOST })).json());
+    const answer = async (q) => (await (await s.send(`/api/games/${s.id}/t/answer`, { id: q.id, answer: plainAnswer(q) }, { 'x-gf-token': HOST })).json());
+    let view = await look();
+    assert.equal(view.room.file, 'standard');
+    assert.deepEqual(['National Objectives', 'Scramble Rules In Effect', 'Tech Development'].map((k) => view.state.options[k]), [false, false, false]);
+    assert.ok(Object.values(view.state.objectives).every((list) => !list.length), 'no power has a bonus to collect');
+    assert.deepEqual(view.state.collect.Germans, { ...view.state.collect.Germans, land: 30, total: 30 });
+    // the save is the game: a program started from it has the same rules
+    await answer(view.state.question);
+    await fetch(`${house.url}/games/${s.id}/down`, { method: 'POST', headers: { authorization: 'Bearer a-key-for-this-test-only', 'content-type': 'application/json' }, body: '{}' });
+    view = await look();
+    assert.equal(view.state.options['National Objectives'], false);
+    assert.equal(view.state.question.seat, 'Germans');
+    for (let i = 0; i < 60 && view.state.question?.seat === 'Germans'; i++) { assert.equal((await answer(view.state.question)).taken, 'applied'); view = await look(); }
+    assert.equal(view.state.pus.Germans, 60, '30 kept and 30 for land: with the bonuses on it would be 70');
+  } finally {
+    console.log = quiet;
+    await house.stop();
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});
