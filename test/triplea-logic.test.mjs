@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { rulesOf, stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead, strikeWords } from '../public/play/logic.mjs';
+import { rulesOf, stackOf, moveAnswer, lossesStart, lossesAnswer, lossesOk, reachKey, refusal, total, ordersFor, staysPicked, diceWords, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, bonusName, ourBonus, clickMeans, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead, strikeWords } from '../public/play/logic.mjs';
 
 const start = JSON.parse(readFileSync(new URL('./fixtures/triplea-start.json', import.meta.url), 'utf8'));
 
@@ -1231,6 +1231,24 @@ test('in a game on our Standard a bonus is told in our Standard\'s own words', (
   assert.equal(ours('objectiveAttachment_Dutch_1_Something_New'), 'Something New');
   assert.equal(ours('Some_Other_Name'), 'Some Other Name');
   assert.equal(incomeOf(told, 'Japanese', true).bonuses[0].text, 'At peace with the United States: Japan hasn\'t attacked French Indo-China, or declared war on the UK or ANZAC unprovoked');
+});
+
+test('our own words for a bonus, by the player and its number', () => {
+  assert.equal(ourBonus('British', 1), 'At war in Europe: the UK holds all its original land in its Europe economy');
+  assert.equal(ourBonus('UK_Pacific', 2), 'At war with Japan: the UK holds Kwangtung and Malaya');
+  assert.equal(ourBonus('Germans', 9), null);
+  assert.equal(ourBonus('Dutch', 1), null);
+});
+
+test('a place clicked before the engine has said where they can go is kept, not taken for another pick', () => {
+  const sel = { zone: 'germany', counts: {} }, known = { asking: false, entries: new Map([['poland', {}]]) }, asking = { asking: true, entries: new Map() };
+  assert.equal(clickMeans('poland', sel, known), 'go', 'a place in reach');
+  assert.equal(clickMeans('france', sel, known), 'pick', 'a place out of reach: the stack there');
+  assert.equal(clickMeans('poland', sel, asking), 'wait', 'the engine has not answered yet');
+  assert.equal(clickMeans('poland', { ...sel, aim: { zone: 'poland' } }, asking), 'pick', 'clicked again: the stack there is meant, at once');
+  assert.equal(clickMeans('france', { ...sel, aim: { zone: 'poland' } }, asking), 'wait', 'another place instead');
+  assert.equal(clickMeans('germany', sel, asking), 'pick', 'the picked stack\'s own place');
+  assert.equal(clickMeans('poland', null, null), 'pick');
 });
 
 test('the map says which rules a game is played by, and what the host has switched off', () => {

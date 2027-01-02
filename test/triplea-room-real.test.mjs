@@ -113,3 +113,48 @@ test('a war on our Standard with both options switched off: the engine has them 
     fs.rmSync(work, { recursive: true, force: true });
   }
 });
+
+test('on the real engine: attack moves ended by mistake are gone back into, but not once the defender has sent planes up', { skip: skip || (home.standard ? false : 'the TripleA copy has no Standard rules file') }, async () => {
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'room-real-'));
+  const house = createHouse({ start: (id) => startHost({ javaHome: home.javaHome, install: home.install, work: path.join(work, id) }), port: 0, key: 'a-key-for-this-test-only' });
+  await house.start();
+  const quiet = console.log; console.log = () => {};
+  try {
+    const s = await created({ engine: 'triplea' }, { vars: { ENGINE_URL: house.url, ENGINE_KEY: 'a-key-for-this-test-only', ENGINE_XML: home.xml, ENGINE_STANDARD: home.standard } });
+    const ann = join(s.entry);
+    await ann.hello('Ann');
+    for (const p of ORDER) await ann.say(p === 'germany' ? { t: 'claim', power: p } : { t: 'bot', power: p, level: 'normal' });
+    await ann.say({ t: 'start' });
+    const look = async () => (await (await s.get(`/api/games/${s.id}/t/game?log=0`, { 'x-gf-token': HOST })).json());
+    const back = () => s.send(`/api/games/${s.id}/t/back`, { earlier: true }, { 'x-gf-token': HOST });
+    let view = await look();
+    const answer = async (given) => {
+      const r = await (await s.send(`/api/games/${s.id}/t/answer`, { id: view.state.question.id, answer: given }, { 'x-gf-token': HOST })).json();
+      assert.equal(r.taken, 'applied');
+      view = await look();
+    };
+    const sail = async (from, to) => { await answer({ from: `${from} Sea Zone`, to: `${to} Sea Zone`, units: { submarine: 1 } }); assert.match(view.state.question.last, /^ok/, `${from} to ${to}`); };
+    for (let i = 0; i < 5 && view.state.step.name !== 'germansCombatMove'; i++) await answer(plainAnswer(view.state.question));
+    // two attacks out of reach of any air base: nobody is asked anything, and no die is thrown until one is chosen
+    await sail(117, 106); await sail(103, 91);
+    await answer({ done: true });
+    assert.equal(view.state.step.name, 'germansBattle');
+    assert.deepEqual(view.before, { step: 'germansCombatMove', round: 1, player: 'Germans' });
+    assert.equal((await back()).status, 200);
+    view = await look();
+    assert.equal(view.state.step.name, 'germansCombatMove');
+    assert.equal(view.state.question.made.length, 2, 'the moves stand as they were');
+    // and one the planes in Scotland and the United Kingdom can rise to
+    await sail(118, 109);
+    await answer({ done: true });
+    assert.equal(view.state.step.name, 'germansBattle');
+    assert.ok(view.state.log.some((l) => /^British scrambles \d+ units? out of /.test(l.trim())), 'the UK sends planes up');
+    assert.equal(view.before, null, 'not offered');
+    assert.equal((await back()).status, 409);
+    assert.equal((await look()).state.step.name, 'germansBattle', 'and refused when asked for');
+  } finally {
+    console.log = quiet;
+    await house.stop();
+    fs.rmSync(work, { recursive: true, force: true });
+  }
+});

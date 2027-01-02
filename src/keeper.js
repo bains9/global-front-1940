@@ -31,6 +31,7 @@ export function plainAnswer(q) {
   }
 }
 
+const SCRAMBLERS = ['fighter', 'tactical_bomber']; // the planes that can rise from an air base to a battle beside it
 const APPLYING_MS = 2000; // how long the keeper watches an answer being applied before it asks for the save regardless (the save itself waits for it)
 
 /** A reply that is not 200: the status and what to say. */
@@ -242,6 +243,7 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
     const from = resting?.question?.id === id && kept && kept.answered === resting.answered
       ? { save: kept.save, count: kept.count, answered: kept.answered, dice: resting.dice ?? 0, game: resting.game ?? null, step: resting.step?.name, round: resting.step?.round, player: resting.step?.player, seat: resting.question.seat }
       : null;
+    const others = from && planesOfOthers(resting.board, from.player);
     store.put('pending', { id, answer, game: kept?.game ?? null });
     forget(); // the game is about to move
     const { taken } = await call('POST', '/answer', { id, answer });
@@ -250,7 +252,7 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
     if (store.get('pending')?.id === id) store.del('pending');
     const s = at ?? await where();
     noteBeginning(s);
-    noteEnding(from, s);
+    noteEnding(from, s, others !== null && planesOfOthers(s.board, from.player) !== others);
     keptFor = at || !s.question ? mark(s) : null; // at a question no save was made at, a fresh one is taken on the next look
     return { taken, state: s, ...(at && page && { view: viewOf(true, s) }) };
   }
@@ -279,12 +281,20 @@ export function createKeeper({ store, engine, xml, ours = null, autoSettle = tru
 
   // ---- going back into the phase before: the answer that ended a phase is taken back
   /**
+   * Where every other power's planes are, as one text to compare. The program answers for a defender by our rule as the
+   * battles begin, and asks nobody: planes that are somewhere else than when the attack moves were ended are that answer.
+   */
+  const planesOfOthers = (board, player) => JSON.stringify(Object.entries(board ?? {}).flatMap(([place, { units }]) =>
+    Object.entries(units ?? {}).filter(([owner]) => owner !== player).flatMap(([owner, kinds]) =>
+      SCRAMBLERS.filter((type) => kinds[type] > 0).map((type) => `${place}|${owner}|${type}|${kinds[type]}`))).sort());
+  /**
    * Remembers the save an answer was given at, when that answer ended a phase of a person's turn and the same person is
    * now asked the first thing of the next one, with no die thrown in between. It is kept while that next phase is
    * played (started again, the way back is open once more) and forgotten once the game has gone on past it.
+   * `met`: the defender has answered the attack (planes sent up): nobody may see that and then think again.
    */
-  function noteEnding(from, s) {
-    const on = from && !mine[from.seat] && s?.question && !mine[s.question.seat] && s.step?.first === true && s.step.name !== from.step
+  function noteEnding(from, s, met) {
+    const on = from && !met && !mine[from.seat] && s?.question && !mine[s.question.seat] && s.step?.first === true && s.step.name !== from.step
       && s.step.round === from.round && s.step.player === from.player && (s.game ?? null) === from.game && (s.dice ?? 0) === from.dice;
     if (on) { ended = { ...from, next: s.step.name }; store.put('ended', ended); }
     else if (ended && !(s?.question && s.step?.name === ended.next && s.step.round === ended.round && s.step.player === ended.player && (s.game ?? null) === ended.game && (s.dice ?? 0) === ended.dice)) {

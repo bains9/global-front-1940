@@ -911,6 +911,28 @@ test('the phase before is not gone back into past the dice, nor once something h
   });
 });
 
+test('once the defender has sent planes up, the attack moves are not gone back into', async () => {
+  // (the original, src/room.js goesBack: no one may see the answer and then think again. The program answers for a
+  // defender by our rule as the battles begin, and asks nobody: only the board tells that it has.)
+  const attack = { 'Irish Sea': { owner: 'Neutral', units: { Germans: { submarine: 2 }, British: { cruiser: 1 } } }, 'United Kingdom': { owner: 'British', units: { British: { fighter: 3, infantry: 2 } } } };
+  const answered = { 'Irish Sea': { owner: 'Neutral', units: { Germans: { submarine: 2 }, British: { cruiser: 1, fighter: 2 } } }, 'United Kingdom': { owner: 'British', units: { British: { fighter: 1, infantry: 2 } } } };
+  const battles = (board) => movesAt(true, { board, step: { round: 1, name: 'germansBattle', phase: 'battle', player: 'Germans', first: true }, question: { kind: 'battle', seat: 'Germans', last: null, battles: [] } });
+  const run = async (board) => {
+    const door = await fakeDoor();
+    door.states = [movesAt(true, { board: attack }), battles(board)];
+    const { bridge, json } = await bridgeOn(door, undefined, { ours });
+    try {
+      await json('POST', '/api/new', { seats: { Germans: 'person' } });
+      await json('POST', '/api/answer', { id: 1, answer: { done: true } });
+      const { before } = (await json('GET', '/api/game')).json;
+      return { before, asked: (await json('POST', '/api/back', { earlier: true })).status, starts: door.starts };
+    } finally { await bridge.stop(); await door.close(); }
+  };
+  assert.deepEqual(await run(answered), { before: null, asked: 409, starts: 1 }, 'planes went up: the engine is not touched');
+  const quiet = await run(attack);
+  assert.deepEqual(quiet.before, { step: 'germansCombatMove', round: 1, player: 'Germans' }, 'nobody went up: still offered');
+});
+
 test('if the engine will not go back, the game carries on from where it was', async () => {
   const door = await fakeDoor();
   door.states = [movesAt(true), movesAt(false), movesAt(false)];

@@ -125,6 +125,16 @@ export function clickCounts(lines, picked, piece, add = false) {
 }
 
 /**
+ * What a click on a place means while moving: 'go' (it is in reach of what is picked: point them at it), 'wait' (the
+ * engine has not said yet where they can go: keep it, and point them at it if they can), or 'pick' (the stack there).
+ * A second click on the place kept picks there at once. `sel`: { zone, aim: { zone } | null }; `reach`: { asking, entries }.
+ */
+export function clickMeans(zone, sel, reach) {
+  if (sel && reach?.entries.has(zone)) return 'go';
+  return sel && reach?.asking && zone !== sel.zone && zone !== sel.aim?.zone ? 'wait' : 'pick';
+}
+
+/**
  * What sending units to a place the engine offered would do: { kind: 'attack' | 'move', text }. `spot`: the place as
  * the page keeps it ({ battle, takes, load, unload }); `there`: its name; `attack`: attack moves are being made.
  */
@@ -598,6 +608,8 @@ export function rulesOf(file, options) {
   const house = houseRules('standard', options);
   return { name: RULESETS.standard.name, by: house.length ? `House rules: ${house.join(', ')}` : null, blurb: RULESETS.standard.blurb };
 }
+/** Our own words for a player's `n`th bonus in our Standard (engine/bonuses.js), or null where our list has none. */
+export const ourBonus = (player, n) => BONUSES.standard[POWER[player]]?.[n - 1]?.text ?? null;
 /**
  * A bonus in plain words, from the rules file's own name for it: "objectiveAttachment_Germans_1_Trade_with_Russia" →
  * "Trade with Russia". The file's names begin with what kind of thing it is, the player and a number; the rest is the
@@ -606,8 +618,8 @@ export function rulesOf(file, options) {
  */
 export function bonusName(name, standard = false) {
   const [, player, n, called] = /^(?:objective|trigger)Attachment_(.*?)_(\d+)_(.+)$/.exec(name) ?? [];
-  const ours = standard && BONUSES.standard[POWER[player]]?.[n - 1];
-  if (ours) return ours.text;
+  const ours = standard && ourBonus(player, n);
+  if (ours) return ours;
   const rest = called ?? name;
   return rest.replace(/_/g, ' ').replace(/ (Or|And|Of|The|In|With|At|To) /g, (m) => m.toLowerCase());
 }

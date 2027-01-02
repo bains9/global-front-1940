@@ -16,7 +16,7 @@ import { POWERS, sideOf } from '/engine/powers.js';
 import { toOurs, POWER, UNIT, ourZone, theirZone } from './translate.mjs';
 import { rulesOf, stackOf, lossesStart, reachKey, refusal, total, ordersFor, staysPicked, unitWords, linesOf, startCounts, pickOf, goingTo, lineWords,
   SEAT_ROWS, SEAT_KINDS, tableBody, defaultRows, whoHolds, holderWords, researchAnswer, politicsWords, battleAnswer, retreatChoices, confirmWords, pickPlaceAnswer, pickUnitsAnswer,
-  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead, strikeWords } from './logic.mjs';
+  roomSeats, plainAnswer, lossesChoice, lossesAnswerOf, lossesFit, purchaseAnswer, purchaseCost, raidChoices, raidOrders, shipChoices, madeWords, warningsFor, roundsOf, dragCounts, dropWords, lookAgainIn, LOOK_TRIES, onlyNew, plannedAt, landedAt, arrowsOf, battleChoices, pickedOurs, clickCounts, dropView, standingAgainst, raidsAt, landingLines, landingWays, blitzPair, sentence, peaceList, alsoWords, peaceWith, inRaid, escortOnly, startPicks, putRows, putWant, putAll, putSet, putWords, putAnswer, putNote, spotsFor, putsAtOnce, placedMarks, kindsToPlace, optionStats, roomNote, boughtWaiting, placeView, turnOf, turnStrip, incomeOf, collectWords, battlesOfTurn, resultOf, menuOf, seatNews, handOverAsk, beforeWords, undoKey, standingRisks, freshRisks, connectionWords, takeChat, chatLines, chatUnseen, chatLabel, atPeace, moveHelp, politicsHead, strikeWords, clickMeans, ourBonus } from './logic.mjs';
 import { turnsOf, recapOf, scenesOf, words, newRecord, takeRecord, takeEvents, turnsPlayed, watchOf, sayLine, sinceLast, sinceSeen, recapCardOf, landingsFrom } from './story.mjs';
 import { netFor, roomSocket } from './net.js';
 import { createScene } from './scene.js';
@@ -558,7 +558,10 @@ function clickZone(zone, piece = null, more = false) {
     // a click beside the box at the drop point only puts it away: no order goes out by accident
     if (dropNow()) return closeDrop();
     // a place in reach is only marked: the move is sent when the person says yes in the panel
-    if (sel && reach?.entries.has(zone)) { target = zone; extra = {}; render(); return; }
+    const means = clickMeans(zone, sel, reach);
+    if (means === 'go') { sel.aim = null; target = zone; extra = {}; render(); return; }
+    // the engine has not said yet where they can go: the place is kept, and askReach points them at it if they can
+    if (means === 'wait') { sel.aim = { zone, piece, more }; target = null; render(); return; }
     // a place where a battle is planned shows its card; a click anywhere else puts the card away
     const name = theirZone(zone, names);
     if (name && plannedNow().includes(name)) plan.look(name); else plan.close();
@@ -598,9 +601,10 @@ async function askReach() {
   const pointed = dropNow()?.to ?? (reach?.entries.has(target) ? target : null); // the place pointed at stays pointed at, if what is picked now can still go there
   reach = { key, entries: new Map(), stuck: [], note: null, asking: true };
   target = null;
-  if (!here.length) { reach = { key, entries: new Map(), stuck: [], note: 'Pick at least one unit.' }; return render(); }
+  if (!here.length) { sel.aim = null; reach = { key, entries: new Map(), stuck: [], note: 'Pick at least one unit.' }; return render(); }
   render();
   const found = { key, entries: new Map(), stuck: [], note: null };
+  let failed = false;
   const stale = () => reach?.key !== key || raw?.question?.id !== q.id;
   const spotAt = (e) => {
     const id = ourZone(e.to, names);
@@ -653,11 +657,16 @@ async function askReach() {
     if (!found.entries.size) found.note = 'None of these can move from here now.';
   } catch (e) {
     if (e.status === 409) return refresh(); // the question has moved on: look again, and the selection is asked about afresh
-    found.note = e.message; found.entries.clear();
+    failed = true; found.note = e.message; found.entries.clear();
   } finally { done(); }
   if (stale()) return;
   reach = found;
-  if (pointed && !target && found.entries.has(pointed)) { target = pointed; if (!dropNow()) extra = {}; }
+  const aim = sel.aim; // a place clicked while the engine was working it out
+  sel.aim = null;
+  if (aim && !target && !dropNow()) {
+    if (found.entries.has(aim.zone)) { target = aim.zone; extra = {}; }
+    else if (!failed) { clickZone(aim.zone, aim.piece, aim.more); return render(); } // not in reach: the click means what it always does there
+  } else if (pointed && !target && found.entries.has(pointed)) { target = pointed; if (!dropNow()) extra = {}; }
   // what is left in the box cannot go there after all: it is put away, with the reason
   else if (dropNow() && !found.entries.has(drop.to)) { toast(found.note ?? `They cannot go to ${zoneName(drop.to)} from here now.`, 'error'); drop = null; extra = {}; }
   render();
@@ -1263,11 +1272,11 @@ function drawLog() {
     if (!lines.length) rows.push(h('p.dim', 'Nobody has written yet. Messages go to everyone in the game.'));
     for (const l of lines) rows.push(h('div.ln.ev.chat', h('b', `${l.who}: `), l.text));
   } else if (!folded) {
-    const from = Math.max(0, rec.lines.length - 300);
+    const from = Math.max(0, rec.lines.length - 300), logSays = info.room?.file === 'standard' ? { ...logWords, bonus: ourBonus } : logWords;
     for (const turn of turnsOf(rec.lines.slice(from), rec.steps, from)) {
       // a player of the engine's that is no power of ours (the Dutch, the neutrals, "Pirates") has no heading, and its empty purse is no news
       const ours = !!powerOf(turn.player);
-      const said = turn.lines.map((line) => sayLine(line, logWords)).filter((x) => x && (ours || x.kind !== 'money'));
+      const said = turn.lines.map((line) => sayLine(line, logSays)).filter((x) => x && (ours || x.kind !== 'money'));
       if (!said.length) continue;
       if (ours) rows.push(h('div.play-step', `Round ${turn.round} · ${powerName(turn.player)}${STEP[turn.kind] ? ` · ${STEP[turn.kind]}` : ''}`));
       for (const x of said) rows.push(h(`div.ln${x.sub ? '.sub' : '.ev'}${x.kind ? `.${x.kind}` : ''}`, x.text));
@@ -1615,7 +1624,7 @@ function movePanel(q) {
       const stuck = (reach?.stuck ?? []).map((key) => all.find((l) => l.key === key)).filter(Boolean);
       const stay = stuck.filter((l) => !l.on).map((l) => (l.ship ? `${pieceName(l.type)} ${l.ship}` : pieceName(l.type)));
       const held = stuck.filter((l) => l.on).map((l) => `${pieceName(l.type)} aboard ${pieceName(l.carrier)} ${l.on}`);
-      out.push(reach?.asking ? h('p.play-small', 'Working out where they can go…')
+      out.push(reach?.asking ? h('p.play-small', sel.aim ? `Working out whether they can go to ${zoneName(sel.aim.zone)}…` : 'Working out where they can go…')
         : reach?.note ? h('p.play-small', reach.note)
         : h('p.play-small', `${plural(spots.length, 'place')} in reach${fights ? `, ${fights} of them an attack` : ''}${boards ? `, ${boards} of them to board ships` : ''}${seas ? `, ${seas} of them across the sea` : ''}. ${CLICKS} one on the map or choose it below, then say yes here.`
           + (stay.length ? ` Cannot move now: ${stay.join(', ')}.` : '')

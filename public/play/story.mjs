@@ -347,8 +347,9 @@ const bonusSaid = (said) => (said.match(/ \d+ (.+)$/)?.[1] ?? said).replace(/ (O
  * @param name   (player) => what to call a power
  * @param place  (territory) => what to call a place
  * @param unit   (kind, n) => "3 Infantry"
+ * @param bonus  (player, n) => our own words for that player's nth bonus, or null; left out where the rules are not ours
  */
-export function sayLine(line, { name, place, unit }) {
+export function sayLine(line, { name, place, unit, bonus = null }) {
   const sub = /^\s/.test(line), t = line.trim(), out = (text, kind = '') => ({ text, kind, sub });
   if (NOISE.some((re) => re.test(t))) return null;
   const units = (text) => list(unitsIn(text).map((u) => unit(u.kind, u.n))), theirs = (us) => list(us.map((u) => unit(u.kind, u.n))), dice = (text) => text.split(',').join(' ');
@@ -405,7 +406,11 @@ export function sayLine(line, { name, place, unit }) {
   if ((m = t.match(PLACED))) return out(`${units(m[1])} placed in ${place(m[2])}`);
   if ((m = t.match(/^(\w+) buy (.*?); Remaining resources: (\d+) PUs?;/))) return out(`${name(m[1])} buys ${m[2] === 'nothing' ? 'nothing' : units(m[2])}. ${pus(m[3])} left.`, 'money');
   if ((m = t.match(/^(\w+) collect (\d+) PUs?(?: \((\d+) lost to blockades\))?; end with (\d+) PUs?$/))) return out(`${name(m[1])} collects ${pus(m[2])}${m[3] ? ` (${m[3]} lost to convoy raids)` : ''}: ${m[4]} in hand`, 'money');
-  if ((m = t.match(/^(?:Objective|Trigger) (.+?): (\w+) met a national objective for an additional (\d+) (?:Optional\[)?PUs?\]?; end with (\d+) /))) return out(`${name(m[2])}, bonus for ${bonusSaid(m[1])}: +${pus(m[3])}, ${m[4]} in hand`, 'money');
+  if ((m = t.match(/^(?:Objective|Trigger) (.+?): (\w+) met a national objective for an additional (\d+) (?:Optional\[)?PUs?\]?; end with (\d+) /))) {
+    // (what it takes to be paid at all, "At war in Europe: …", goes without saying once it is paid)
+    const ours = bonus?.(m[2], Number(m[1].match(/ (\d+) /)?.[1]))?.replace(/^At war[^:]*: /, '');
+    return out(ours ? `${name(m[2])}, bonus: ${ours}. +${pus(m[3])}, ${m[4]} in hand` : `${name(m[2])}, bonus for ${bonusSaid(m[1])}: +${pus(m[3])}, ${m[4]} in hand`, 'money');
+  }
   if ((m = t.match(/^Total Cost from Convoy Blockades: (\d+)$/))) return out(`Convoy raids cost ${pus(m[1])}`, 'loss');
   if ((m = t.match(/^Rolling for Convoy Blockade Damage in (.+?)\.(?: Rolls: ([\d,]+))?$/))) return out(`Convoy raid in ${place(m[1])}${m[2] ? `: rolls ${dice(m[2])}` : ''}`);
   if ((m = t.match(/^Rolls: ([\d,]+)$/))) return out(`Rolls ${dice(m[1])}`);
